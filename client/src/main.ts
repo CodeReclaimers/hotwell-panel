@@ -16,6 +16,8 @@ import * as audio from './lib/audio';
 import { dispatchChartData } from './lib/chartdata';
 import { soe } from './lib/events.svelte';
 import { store } from './lib/frame.svelte';
+import { glasses } from './lib/glasses.svelte';
+import { selector } from './lib/panels.svelte';
 import { charts, gauges } from './lib/registry';
 import { Connection } from './lib/ws';
 import { protocolMismatch } from './types';
@@ -40,7 +42,10 @@ const conn = new Connection({
     // Install machine state BEFORE publishing the hello: the board remounts
     // on `store.hello`, and its first render reads the machine.
     annunciator.install(msg.annunciator);
-    soe.reset();
+    glasses.install(msg.local_indicators);
+    soe.load(msg.recent_events);
+    for (const ev of msg.recent_events) glasses.onEvent(ev);
+    if (soe.firstOut) annunciator.setFirstOut(soe.firstOut.id);
     seeded = false;
     store.setHello(msg);
     console.info('hello: hotwell', msg.hotwell_version,
@@ -56,6 +61,7 @@ const conn = new Connection({
   },
   event: (msg) => {
     soe.push(msg);
+    glasses.onEvent(msg);
     if (msg.kind === 'alarm') {
       annunciator.onAlarm(msg.id, msg.state);
       // A new alarm sounds the horn (§7). SILENCE stops it; the window keeps
@@ -65,7 +71,10 @@ const conn = new Connection({
     // A first-out label is often NOT a protection-table id (CP1_TRIP:overload,
     // MANUAL_MFT), so it may light no window — the FIRST OUT plate in the SOE
     // pane (fed by soe.push) is the display that always shows it.
-    if (msg.kind === 'first_out' && msg.first_out) annunciator.setFirstOut(msg.id);
+    if (msg.kind === 'first_out') {
+      if (msg.first_out) annunciator.setFirstOut(msg.id);
+      annunciator.onTrip(msg.id);
+    }
     if (msg.is_trip) audio.start();
   },
   action_result: (msg) => {
@@ -73,7 +82,10 @@ const conn = new Connection({
   },
   chart_data: (m) => dispatchChartData(m),
   session_exported: (m) => { store.sessionExported = m; },
-  error: (m) => console.error('protocol error:', m.reason),
+  error: (m) => {
+    store.refusal = m.reason;
+    console.warn('refused:', m.reason);
+  },
   info: () => {},
   status: (s) => {
     store.connStatus = s;
@@ -85,7 +97,13 @@ const conn = new Connection({
  * The annunciator control buttons (§7). SILENCE stops the horn but leaves the
  * windows flashing; ACK sends one `alarm.ack` per flashing window and takes
  * them steady; RESET drops ringing-back windows dark; LAMP TEST is held.
+ *
+ * ACK and RESET act on the panel in view only: an alarm elsewhere keeps
+ * flashing on its tab until somebody has gone and seen it. SILENCE is the whole
+ * room's horn.
  */
+const inView = () => selector.current(store.hello?.manifest.panels ?? []);
+
 const annHandlers = {
   silence: () => {
     audio.silence();
@@ -94,12 +112,15 @@ const annHandlers = {
   ack: () => {
     // Only currently-ACTIVE ids: the core rejects an ack for anything else,
     // and the SOE log would fill with spurious rejections.
-    for (const id of annunciator.flashing()) conn.action({ 'alarm.ack': id });
+    const panel = inView();
+    if (!panel) return;
+    for (const id of annunciator.flashing(panel.windows)) conn.action({ 'alarm.ack': id });
+    annunciator.dropNotices(panel.windows === null ? null : panel.trips);
     audio.silence();
     audio.click();
   },
   reset: () => {
-    annunciator.reset();
+    annunciator.reset(inView()?.windows ?? null);
     audio.click();
   },
   lamp_test: () => {},
@@ -122,4 +143,4 @@ declare global {
     panel: Record<string, unknown>;
   }
 }
-window.panel = { store, conn, annunciator, audio, soe, gauges, charts };
+window.panel = { store, conn, annunciator, audio, soe, gauges, charts, selector, glasses };

@@ -26,6 +26,7 @@ from hotwell.simulator import DT
 SCENARIO = "scenario"
 OPERATOR = "operator"
 INSTRUCTOR = "instructor"
+PROCEDURE = "procedure"      # the background operator
 ACTION = "action"
 
 
@@ -34,31 +35,29 @@ class LogRecord:
     """One thing that entered the simulator from outside, at one tick."""
 
     tick: int
-    source: str            # scenario | operator | instructor
+    source: str            # scenario | operator | instructor | procedure
     kind: str              # 'action', or a hotwell scenario event type
     payload: dict[str, Any]
     accepted: bool = True
     reason: str = ""       # rejection reason, verbatim from the core
+    event_t: float | None = None   # a scenario event's own time, maybe between ticks
 
     @property
     def t(self) -> float:
-        """Exact tick time — never the accumulated float from the live run."""
+        """Exact tick time."""
         return self.tick * DT
 
     @property
     def fire_t(self) -> float:
-        """The time to stamp into a replay scenario: a **half tick early**.
+        """The time to stamp into a replay scenario.
 
-        `Simulator._apply_scenario_events` fires on ``ev.t <= sim.t + 1e-9``,
-        and `sim.t` is an accumulated sum of dt whose error grows with run
-        length: measured −1.089e−9 s at 36000 steps (t = 1800 s, the canonical
-        `max_t`), already past that 1e-9 tolerance. Stamping the exact tick time
-        would therefore make a late-session action fire one step late in replay
-        and silently break the hash. Half a tick early centres the stamp in the
-        gap between ticks, giving 0.025 s of margin in both directions — seven
-        orders of magnitude more than the drift.
+        The event's own time if it has one, else exactly ``tick * dt``, which is
+        what hotwell's `sim.t` is since 0.5.0. It has to be exact: a drifting
+        instrument fault counts from its event's timestamp, not from the step
+        that applied it. (Up to 0.4.1 `sim.t` accumulated rounding error, and
+        this was half a tick early to be safe against it.)
         """
-        return (self.tick - 0.5) * DT
+        return self.t if self.event_t is None else self.event_t
 
 
 @dataclass
@@ -77,6 +76,10 @@ class SessionLog:
     end_state: str = ""
     plant_dead: bool = False
     state_history_hash: str = ""
+    start_hour: float = 0.0                     # clock time at t = 0 [h]
+    daily_load: list[list[float]] = field(default_factory=list)   # [[hour, MW]]
+    #: gauge-glass readings, which are not inputs: reading one changes nothing
+    local_readings: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -88,6 +91,8 @@ class SessionLog:
                 "mode": self.mode,
                 "hotwell_version": self.hotwell_version,
                 "dt": DT,
+                "start_hour": self.start_hour,
+                "daily_load": self.daily_load,
             },
             "fidelity": dict(self.fidelity),
             "end": {
@@ -98,6 +103,7 @@ class SessionLog:
                 "state_history_hash": self.state_history_hash,
             },
             "records": [asdict(r) for r in self.records],
+            "local_readings": list(self.local_readings),
         }
 
     def write(self, path: str | Path) -> Path:
@@ -118,6 +124,9 @@ class SessionLog:
             end_tick=int(e["tick"]), end_state=e.get("state", ""),
             plant_dead=bool(e.get("plant_dead", False)),
             state_history_hash=e.get("state_history_hash", ""),
+            start_hour=float(s.get("start_hour", 0.0)),
+            daily_load=s.get("daily_load") or [],
+            local_readings=raw.get("local_readings") or [],
         )
 
     @classmethod
@@ -128,7 +137,7 @@ class SessionLog:
 def to_scenario_dict(log: SessionLog) -> dict[str, Any]:
     """Reduce a session log to a plain `hotwell` scenario dict (§3.4).
 
-    Emitted in log order and stamped at exact tick times. `load_scenario`'s sort
+    Emitted in log order with the times of `LogRecord.fire_t`. `load_scenario`'s sort
     is stable, so same-tick records keep the order the live session applied them.
     """
     events: list[dict[str, Any]] = []
@@ -139,13 +148,19 @@ def to_scenario_dict(log: SessionLog) -> dict[str, Any]:
         else:
             ev.update(r.payload)
         events.append(ev)
-    return {
+    init: dict[str, Any] = {"mode": log.mode, "start_hour": log.start_hour}
+    if not log.daily_load:           # otherwise the curve gives the starting load
+        init["load_mw"] = log.load_mw
+    out = {
         "name": f"{log.scenario_name}_replay",
         "seed": log.seed,
-        "init": {"load_mw": log.load_mw, "mode": log.mode},
+        "init": init,
         "events": events,
         "end": {"max_t": log.end_tick * DT},
     }
+    if log.daily_load:
+        out["daily_load"] = log.daily_load
+    return out
 
 
 def write_scenario(log: SessionLog, path: str | Path) -> Path:
@@ -158,11 +173,6 @@ def write_scenario(log: SessionLog, path: str | Path) -> Path:
         f"# config below must reproduce state-history hash:\n"
         f"#   {log.state_history_hash}\n"
         f"# fidelity: {log.fidelity}\n"
-        f"#\n"
-        f"# Event times are stamped HALF A TICK EARLY (dt = {DT} s), so an event\n"
-        f"# listed at t = N*dt - dt/2 is applied on tick N. See LogRecord.fire_t:\n"
-        f"# sim time is an accumulated float and its drift exceeds the core's\n"
-        f"# 1e-9 event tolerance on long runs, so exact stamps are not safe.\n"
     )
     path.write_text(header + yaml.safe_dump(to_scenario_dict(log), sort_keys=False))
     return path

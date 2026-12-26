@@ -7,7 +7,7 @@ headlessly, and compare `hotwell`'s state-history hash.
 
 This is the contract that makes phase-4 human-vs-agent comparison possible, so
 the tests here also cover the two ways it can silently break: same-tick
-ordering, and float drift in the stamped event times.
+ordering, and the exact time stamped on an event.
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def test_replay_reproduces_state_history_hash(tmp_path, scenario_ref, until,
     script = {
         200: lambda ss: ss.submit_action({"governor.load_ref_mw": 59.5}),
         400: lambda ss: ss.submit_action({"cp1.start": True}),   # running -> reject
-        7000: lambda ss: ss.inject_event("set_air_ingress", {"value": 0.02}),
+        7000: lambda ss: ss.inject_event("set_air_ingress", {"value": 200.0}),
     }
     drive(s, until, script)
     # The run must actually terminate, so the replay covers the early-break
@@ -119,7 +119,7 @@ def test_same_tick_event_and_action_keep_their_order(tmp_path):
     at60 = [r for r in log.records if r.tick == 60]
     assert [r.kind for r in at60] == ["trip_pump", "action"], at60
     # and the derived scenario preserves that order at equal t
-    evs = [e for e in to_scenario_dict(log)["events"] if e["t"] == 59.5 * DT]
+    evs = [e for e in to_scenario_dict(log)["events"] if e["t"] == 60 * DT]
     assert [e["type"] for e in evs] == ["trip_pump", "action"]
 
     r = verify_session(s.export(stamp="sametick"), tmp_path / "sametick.yaml")
@@ -128,33 +128,52 @@ def test_same_tick_event_and_action_keep_their_order(tmp_path):
     assert r["match"]
 
 
-def test_stamped_event_times_survive_accumulated_float_drift():
-    """The exact-tick stamping that a naive implementation would use is unsafe.
+def test_exact_stamps_fire_on_their_own_tick():
+    """hotwell applies an event when `ev.t <= sim.t + 1e-9`. That is safe with
+    exact stamps only while sim.t is tick * dt; an accumulated sum is not, and
+    was off by more than the tolerance after 30 minutes."""
+    s = SimSession()
+    s.load("builtin:load_step")
+    s.run()
+    drive(s, 5000)
+    print(f"\n  sim.t after 5000 steps {s.sim.t!r}, 5000 * dt {5000 * DT!r}")
+    assert s.sim.t == 5000 * DT == LogRecord(5000, "operator", "action", {}).fire_t
 
-    Reproduces the core's own firing predicate (`ev.t <= sim.t + 1e-9`) against
-    the real accumulated-time sequence, for both stamping schemes.
-    """
-    tol = 1e-9
-    checks = [(6000, 300.0), (18000, 900.0), (36000, 1800.0)]
-    t, drift = 0.0, {}
-    for n in range(1, max(c[0] for c in checks) + 1):
-        t += DT
-        if n in {c[0] for c in checks}:
-            drift[n] = t
-    exact_ok, half_ok = [], []
-    for tick, _ in checks:
-        live_t = drift[tick]
-        rec = LogRecord(tick=tick, source="operator", kind="action", payload={})
-        exact_ok.append(rec.t <= live_t + tol)          # naive: t = tick*dt
-        half_ok.append(rec.fire_t <= live_t + tol)      # ours:  t = (tick-.5)*dt
-        # and must NOT fire a tick early
-        assert rec.fire_t > (tick - 1) * DT + tol
-        print(f"  tick {tick:6d}: live t={live_t!r} drift={live_t - tick*DT:+.3e}  "
-              f"exact fires={exact_ok[-1]}  half-tick fires={half_ok[-1]}")
-    assert all(half_ok), "half-tick stamping must always fire on the right tick"
-    assert not all(exact_ok), \
-        "exact stamping is expected to fail at 36000 ticks — if this now passes, " \
-        "re-derive the margin rather than deleting the guard"
+
+@pytest.mark.parametrize("kind,params", [
+    ("drift", {"rate": 1e-4}), ("lag", {"tau_s": 10.0}), ("stuck", {}),
+    ("bias", {"bias": 0.05}), ("noise_increase", {"factor": 5.0})])
+def test_every_kind_of_instrument_fault_replays(tmp_path, kind, params):
+    """Drift caught the old half-tick stamps out: it counts from the event time."""
+    s = SimSession(sessions_dir=tmp_path)
+    s.load("builtin:load_step", {"noise": True})
+    s.run()
+    drive(s, 600, {200: lambda ss: ss.inject_event(
+        "sensor_fault", {"target": "drum_level", "kind": kind, **params})})
+    r = verify_session(s.export(stamp=kind), tmp_path / "r.yaml")
+    print(f"\n  {kind}: live {r['expected_hash'][:16]} replay {r['actual_hash'][:16]}")
+    assert r["match"]
+
+
+def test_scripted_events_between_ticks_replay(tmp_path):
+    """An event at 5.02 s is applied on the tick at 5.05 s, but its drift counts
+    from 5.02 s; and an injection on that same tick comes after it."""
+    (tmp_path / "off.yaml").write_text("""
+name: off
+init: {load_mw: 60}
+events: [{t: 5.02, type: sensor_fault, target: drum_level, kind: drift, rate: 0.0001}]
+end: {max_t: 60}
+""")
+    s = SimSession(local_scenarios=tmp_path, sessions_dir=tmp_path)
+    s.load("local:off")
+    s.run()
+    drive(s, 600, {101: lambda ss: ss.inject_event(
+        "trip_pump", {"target": "cp1"})})
+    order = [(r.tick, r.kind) for r in s.log.records]
+    r = verify_session(s.export(stamp="off"), tmp_path / "derived.yaml")
+    print(f"\n  {order}; live {r['expected_hash'][:16]} replay {r['actual_hash'][:16]}")
+    assert order == [(101, "sensor_fault"), (101, "trip_pump")]
+    assert r["match"]
 
 
 # ------------------------------------------------------------------- the CLI
@@ -217,7 +236,7 @@ def test_conflicting_same_key_actions_defer_instead_of_collapsing(tmp_path):
     s.load("builtin:cp1_trip_unrecovered")
     s.run()
     # Drive into the casualty far enough that two alarms are active at once.
-    drive(s, 7300)
+    drive(s, 7900)
     active = [a for a, st in s.sim.last_obs.alarms if st == "active"]
     assert len(active) >= 2, active
     for aid in active[:2]:
@@ -231,6 +250,54 @@ def test_conflicting_same_key_actions_defer_instead_of_collapsing(tmp_path):
     assert all(r.accepted for r in s.log.records if r.kind == "action")
     states = dict(s.sim.last_obs.alarms)
     assert all(states[a] == "acknowledged" for a in active[:2])
+
+
+def test_solar_day_session_replays(tmp_path):
+    """Everything new in one session: optional equipment, noise, random cloud, a
+    daily load, a start hour, plant faults, a procedure and gauge glasses."""
+    (tmp_path / "scen").mkdir()
+    (tmp_path / "scen" / "day.yaml").write_text("""
+name: day
+seed: 7
+init: {start_hour: 9.0, mode: islanded}
+daily_load: [[0, 46], [9, 56], [12, 60], [24, 46]]
+events: [{t: 20.0, type: cloud, depth: 0.5, ramp_s: 10.0, duration_s: 30.0}]
+end: {max_t: 600}
+panel: {solar: true, battery: true}
+""")
+    s = SimSession(local_scenarios=tmp_path / "scen", sessions_dir=tmp_path)
+    s.load("local:day", {"economizer": True, "noise": True, "clouds": 0.6, "start_hour": 11.5})
+    s.run()
+    drive(s, 3000, {
+        100: lambda ss: ss.start_procedure("NOP-05", {"target_mw": 48}),
+        200: lambda ss: ss.submit_action({"solar.limit_mw": 15.0}),
+        300: lambda ss: ss.inject_event("tube_leak", {"m_dot_design": 2.0, "ramp_s": 60.0}),
+        400: lambda ss: ss.inject_event("sensor_fault", {
+            "target": "drum_level", "kind": "drift", "rate": 1e-4, "duration_s": 60.0}),
+        500: lambda ss: ss.read_local("drum_glass"),
+        600: lambda ss: ss.inject_event("trip_battery", {}),
+    })
+    log = s.finalize_log()
+    sources = sorted({r.source for r in log.records})
+    print(f"\n  {len(log.records)} records from {sources}, start {log.start_hour} h")
+    assert sources == ["instructor", "operator", "procedure", "scenario"]
+    assert log.start_hour == 11.5 and len(log.local_readings) == 1
+    r = verify_session(s.export(stamp="day"), tmp_path / "derived.yaml")
+    print(f"  hash live {r['expected_hash'][:16]} replay {r['actual_hash'][:16]}")
+    assert r["match"] and r["actual_end_tick"] == 3000
+
+
+def test_reading_a_glass_does_not_change_the_run(tmp_path):
+    hashes = []
+    for look in (False, True):
+        s = SimSession(sessions_dir=tmp_path)
+        s.load("builtin:load_step", {"noise": True})
+        s.run()
+        drive(s, 200, {n: (lambda ss: ss.read_local("da_glass"))
+                       for n in (range(10, 200, 10) if look else ())})
+        hashes.append(s.sim.state_history_hash)
+    print(f"\n  without {hashes[0][:16]}  with 19 readings {hashes[1][:16]}")
+    assert hashes[0] == hashes[1]
 
 
 def test_export_mid_run_twice_is_self_consistent(tmp_path):

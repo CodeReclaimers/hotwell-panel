@@ -14,13 +14,23 @@ from __future__ import annotations
 
 from typing import Any
 
-# Exact unit definitions.
-PA_PER_PSI = 6894.757293168361
-PA_PER_INHG = 3386.388640341
-ATM_PA = 101325.0
-M_PER_IN = 0.0254
-M_PER_FT = 0.3048
-KG_PER_LB = 0.45359237
+from hotwell.units import (
+    ATM_PA,
+    FEET,
+    INCHES,
+    INHG_VAC,
+    KG_PER_LB,
+    KLB_HR,
+    M_PER_FT,
+    M_PER_IN,
+    MW,
+    PA_PER_INHG,
+    PA_PER_PSI,
+    PERCENT,
+    PSIG,
+    Customary,
+)
+
 POLES = 2  # 2-pole machine: 60 Hz -> 3600 RPM
 
 
@@ -68,13 +78,14 @@ def _affine(unit: str, scale: float, offset: float, lo: float, hi: float,
     return d
 
 
-_PSIG = (1.0 / PA_PER_PSI, -ATM_PA / PA_PER_PSI)
-_INHG_VAC = (-1.0 / PA_PER_INHG, ATM_PA / PA_PER_INHG)
-_IN = (1.0 / M_PER_IN, 0.0)
-_FT = (1.0 / M_PER_FT, 0.0)
-_KLBH = (3600.0 / KG_PER_LB / 1000.0, 0.0)
-_MW = (1e-6, 0.0)
-_PCT = (100.0, 0.0)
+def _of(c: Customary) -> tuple[float, float]:
+    return c.scale, c.offset
+
+
+#: hotwell owns the conversion factors (`hotwell.units`); this module adds what a
+#: gauge needs on top of them: face range, legend and number of decimals.
+_PSIG, _INHG_VAC, _IN, _FT, _KLBH, _MW, _PCT = map(
+    _of, (PSIG, INHG_VAC, INCHES, FEET, KLB_HR, MW, PERCENT))
 
 
 def display_table(cp_rated_a: float = 60.0, fp_rated_a: float = 400.0
@@ -95,7 +106,7 @@ def display_table(cp_rated_a: float = 60.0, fp_rated_a: float = 400.0
         # --- levels --------------------------------------------------------
         "drum_level": _affine("INCHES", *_IN, -15, 15, 1, "DRUM LEVEL"),
         "hotwell_level": _affine("INCHES", *_IN, -40, 60, 0, "HOTWELL LVL"),
-        "da_level": _affine("INCHES", *_IN, -100, 20, 0, "DA LEVEL"),
+        "da_level": _affine("INCHES", *_IN, -100, 40, 0, "DA LEVEL"),
         # --- flows ---------------------------------------------------------
         "steam_flow": _affine("KLB/HR", *_KLBH, 0, 1200, 0, "STEAM FLOW"),
         "feed_flow": _affine("KLB/HR", *_KLBH, 0, 1200, 0, "FEED FLOW"),
@@ -124,11 +135,31 @@ def display_table(cp_rated_a: float = 60.0, fp_rated_a: float = 400.0
         # unit for a US plant. Recorded as a plan gap in HANDOFF.md.
         "fp1_npsh_margin": _affine("FEET", *_FT, -15, 50, 1, "FP-1 NPSH"),
         "fp2_npsh_margin": _affine("FEET", *_FT, -15, 50, 1, "FP-2 NPSH"),
+        "cp1_npsh_margin": _affine("FEET", *_FT, -15, 50, 1, "CP-1 NPSH"),
+        "cp2_npsh_margin": _affine("FEET", *_FT, -15, 50, 1, "CP-2 NPSH"),
+        # --- hotwell makeup and spill --------------------------------------
+        # Both valves pass 79 klb/hr (10 kg/s) wide open at the design point.
+        "makeup_flow": _affine("KLB/HR", *_KLBH, 0, 100, 0, "MAKEUP FLOW"),
+        "spill_flow": _affine("KLB/HR", *_KLBH, 0, 100, 0, "SPILL FLOW"),
+        "makeup_valve_pos": _affine("PERCENT", *_PCT, 0, 100, 0, "MAKEUP VLV"),
+        "spill_valve_pos": _affine("PERCENT", *_PCT, 0, 100, 0, "SPILL VLV"),
+        # --- optional solar field and battery ------------------------------
+        "sunlight": _affine("W/M2", 1.0, 0.0, 0, 1200, 0, "SUNLIGHT"),
+        "solar_power": _affine("MW", *_MW, 0, 30, 1, "SOLAR OUTPUT"),
+        "bus_load": _affine("MW", *_MW, 0, 80, 1, "BUS LOAD"),
+        # Zero at the top of the dial: right is discharging, left is charging.
+        "battery_power": _affine("MW", *_MW, -25, 25, 1, "BATT POWER"),
+        "battery_charge": _affine("PERCENT", *_PCT, 0, 100, 0, "BATT CHARGE"),
     }
     # --- derived indications (no sensed instrument of their own) ------------
     t["shaft_rpm"] = _affine("RPM", 120.0 / POLES, 0.0, 3000, 4200, 0,
                              "SHAFT SPEED", source="frequency")
     return t
+
+
+def units_for(instruments: set[str]) -> dict[str, dict[str, Any]]:
+    """The entries a plant with these instruments can show, derived ones included."""
+    return {k: d for k, d in display_table().items() if d.get("source", k) in instruments}
 
 
 def convert(name: str, si_value: float,

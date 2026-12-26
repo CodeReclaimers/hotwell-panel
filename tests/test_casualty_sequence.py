@@ -1,26 +1,16 @@
 """§12.6(a): the annunciator/SOE sequence a player sees during the casualty.
 
-**A conflict in the plan is made explicit here rather than papered over.**
-§1 locks the panel's default fidelity to `astrom_bell` + three-element
-feedwater. §12.6(a) asks for "the exact annunciator/SOE sequence from the
-phase-1 handoff table" — but that table was measured on `two_state` +
-single-element, which was phase 1's default. Both statements are true; they
-cannot describe the same run.
-
-So there are two tests:
+Two plants, two tests:
 
 * `test_handoff_sequence_under_two_state` is a **specification** test. It pins
-  the phase-1 handoff table to within 0.1 s and is the real regression gate on
-  `events.py`: those alarm edges exist only because the panel diffs
-  observations, since the core emits no FiredAction for alarm-only conditions.
-* `test_panel_default_fidelity_cascade` is a **characterization** test. Under
-  AB + 3E the casualty is genuinely different — losing feed reduces in-drum
-  condensation so level RISES first (phase-1 D18's inverted short-term
-  response), tripping DRUM_LVL_HIHI long before the low-low. Ordering and
-  first-out are asserted; times carry loose tolerances because this is a record
-  of behaviour, not a spec.
-
-Which of the two is the §12.6(a) acceptance target is Alan's call; see HANDOFF.
+  hotwell's own casualty table (its HANDOFF.md, "Achieved casualty timings vs
+  targets", 0.5.0) to 0.1 s and is the regression gate on `events.py`: those
+  alarm edges exist only because the panel diffs observations, since the core
+  emits no FiredAction for alarm-only conditions.
+* `test_panel_default_fidelity_cascade` does the same for the panel's default
+  plant, Åström-Bell drum with three-element feedwater. Since hotwell 0.4.0 the
+  level transmitters read the collapsed level, which falls when feed is lost, so
+  the high-level alarms this casualty used to raise on that drum are gone.
 """
 from __future__ import annotations
 
@@ -60,28 +50,25 @@ def firsts(seq, kind, state=None):
 
 
 def test_handoff_sequence_under_two_state():
-    """Reproduces the core HANDOFF casualty table exactly (±0.1 s).
+    """Reproduces the core HANDOFF casualty table (±0.1 s).
 
-    Re-pinned 2026-08-29 for hotwell 0.3.0 (station-service pump loads):
-    every event moved ≤ 0.3 s from the phase-1 table; sequence and first-out
-    unchanged. Regenerate the reference with
-    ``python scripts/run_scenario.py cp1_trip_unrecovered --events`` in the
-    core repo.
+    Regenerate the reference in the core repo with
+    ``python scripts/run_scenario.py cp1_trip_unrecovered --events --fidelity two_state_1e``.
     """
     s, seq = run_casualty(TWO_STATE)
     alarms = firsts(seq, "alarm", "active")
     trips = firsts(seq, "first_out")
 
-    # Core HANDOFF "Achieved casualty timings vs targets" (0.3.0), relative
-    # to the CP-1 trip.
+    # hotwell 0.5.0, seconds after the CP-1 trip.
     expected = {
-        "DRUM_P_HI": 19.6,      # pegging-steam demand lost, transient
-        "DA_LO": 23.2,          # DA draining
-        "HOTWELL_HI": 57.3,     # condensate backing up
-        "FP1_SUCTION": 92.8,    # NPSH margin < 0.5 m sustained 5 s
-        "SAFETY_VALVE": 98.0,   # feed lost at full steam draw
-        "DRUM_LVL_LO": 112.5,
-        "DRUM_LVL_LOLO": 127.3,  # -> MFT + turbine trip -> bus dead
+        "DRUM_P_HI": 19.30,     # pegging-steam demand lost, transient
+        "DA_LO": 23.15,         # DA draining
+        "FP1_SUCTION": 92.95,   # NPSH margin < 0.5 m sustained 5 s
+        "HOTWELL_HI": 94.60,    # condensate backing up, spill valve wide open
+        "FP2_SUCTION": 97.15,
+        "SAFETY_VALVE": 97.55,  # feed lost at full steam draw
+        "DRUM_LVL_LO": 112.20,
+        "DRUM_LVL_LOLO": 127.15,  # -> MFT + turbine trip -> bus dead
     }
     print("\n  event            handoff   observed    delta")
     for aid, want in expected.items():
@@ -92,8 +79,8 @@ def test_handoff_sequence_under_two_state():
 
     # First-out order, and the initiator flag on the right entry.
     order = list(trips)
-    assert order[:4] == ["CP1_TRIP:overload", "FP1_SUCTION",
-                         "FP1_TRIP:FP1_SUCTION", "DRUM_LVL_LOLO"], order
+    assert order[:5] == ["CP1_TRIP:overload", "FP1_SUCTION", "FP1_TRIP:FP1_SUCTION",
+                         "FP2_SUCTION", "DRUM_LVL_LOLO"], order
     initiating = [i for _, k, i, _, fo in seq if k == "first_out" and fo]
     assert initiating == ["CP1_TRIP:overload"], initiating
 
@@ -118,37 +105,28 @@ def test_alarm_clears_are_emitted_too():
     assert 35.0 < first_clear < 50.0
 
 
-# ------------------------------ characterization: the panel's default fidelity
+# ------------------------------------------ specification: the panel's default
 
 
 def test_panel_default_fidelity_cascade():
-    """AB + 3E: a different, physically coherent casualty (D18)."""
+    """AB + 3E, against the same hotwell table."""
     s, seq = run_casualty(PANEL_DEFAULT)
     alarms = firsts(seq, "alarm", "active")
     trips = firsts(seq, "first_out")
+    expected = {
+        "DA_LO": 22.05, "FP1_SUCTION": 79.40, "DRUM_P_HI": 91.35, "HOTWELL_HI": 94.60,
+        "SAFETY_VALVE": 99.85, "DRUM_LVL_LO": 106.55, "DRUM_LVL_LOLO": 117.80,
+    }
+    print("\n  AB + 3E          handoff   observed")
+    for aid, want in expected.items():
+        print(f"  {aid:<16} {want:+7.2f}  {alarms.get(aid, float('nan')):+8.2f}")
+        assert alarms[aid] == pytest.approx(want, abs=0.1), aid
+    assert not {"DRUM_LVL_HI", "DRUM_LVL_HIHI"} & alarms.keys(), \
+        "the transmitters read the collapsed level: no high-level alarm here"
 
-    print("\n  AB + 3E cascade (s rel CP-1 trip):")
-    for aid in ("DA_LO", "HOTWELL_HI", "FP1_SUCTION", "DRUM_LVL_HI",
-                "DRUM_LVL_HIHI", "SAFETY_VALVE", "DRUM_LVL_LO", "DRUM_LVL_LOLO"):
-        if aid in alarms:
-            print(f"    {aid:<16} {alarms[aid]:+8.2f}")
-
-    # The initiator is unchanged — that is what first-out is for.
     initiating = [i for _, k, i, _, fo in seq if k == "first_out" and fo]
     assert initiating == ["CP1_TRIP:overload"], initiating
-
-    # Level rises BEFORE it falls: the D18 inverted short-term response.
-    assert "DRUM_LVL_HI" in alarms, "expected the AB drum's level rise"
-    assert alarms["DRUM_LVL_HI"] < alarms["DRUM_LVL_LO"], \
-        "AB drum must swell before it shrinks"
-    assert alarms["DRUM_LVL_HIHI"] < alarms["DRUM_LVL_LOLO"]
-
-    # First protective trip is still FP suction, still inside the 45-120 s window.
     assert 45.0 <= trips["FP1_SUCTION"] <= 120.0
-    # Loose bounds: characterization, not specification.
-    assert alarms["FP1_SUCTION"] == pytest.approx(77.9, abs=5.0)
-    assert alarms["DRUM_LVL_HIHI"] == pytest.approx(101.1, abs=10.0)
-    assert alarms["DRUM_LVL_LOLO"] == pytest.approx(222.8, abs=20.0)
     assert s.sim.disc.plant_dead is True
     print(f"    plant dead at {s.sim.t - CP1_TRIP_T:+.2f}")
 
@@ -175,48 +153,31 @@ def test_recovered_casualty_has_no_trips_under_either_fidelity():
 # ------------------------------ §12.6(d): shrink/swell on recorder 1 ---------
 
 
-def test_recorder_one_data_contains_the_shrink_swell():
+def test_swell_shows_on_the_recorder_when_the_transmitters_read_froth():
     """The data behind the visual check in §12.6(d).
 
-    Judging the trace by eye stays a manual gate, but whether the phenomenon is
-    *in the data recorder 1 plots* is testable: this queries the historian for
-    exactly the three signals that recorder is assigned, over the load step.
-
-    Classic inverse response — a step increase in steam demand flashes steam in
-    the drum and level RISES before feedwater catches up and it settles low.
+    A step increase in steam demand flashes steam in the drum, and the froth
+    RISES although more water is leaving than coming in. Since hotwell 0.4.0 the
+    transmitters read the water alone by default, which hides it; the plant
+    setting `level_reads: froth` brings it back. Queried from the historian the
+    way recorder 1 does it.
     """
     import numpy as np
 
-    s = SimSession()
-    s.load("builtin:load_step", PANEL_DEFAULT)
-    s.run()
-    while s.state == RUNNING and s.sim.t < 420.0:
-        s.tick()
-
-    pens = ["drum_level", "feed_flow", "steam_flow"]      # recorder 1 (§8.1)
-    t, series = s.sim.historian.query(pens, 280.0, 420.0, 5000)
-    assert set(series) == set(pens)
-
-    i_pre = int(np.argmin(np.abs(t - 299.0)))
-    level_pre = series["drum_level"][i_pre]
-    steam_pre = series["steam_flow"][i_pre]
-
-    window = (t >= 300.0) & (t <= 340.0)
-    i_peak = int(np.argmax(series["drum_level"][window]))
-    swell = series["drum_level"][window][i_peak] - level_pre
-    t_peak = t[window][i_peak] - 300.0
-    steam_peak = series["steam_flow"][window][i_peak]
-
-    i_end = int(np.argmin(np.abs(t - 420.0)))
-    level_end = series["drum_level"][i_end]
-
-    print(f"\n  pre-step  level {level_pre * 1000:+6.1f} mm, "
-          f"steam {steam_pre:.2f} kg/s")
-    print(f"  swell     {swell * 1000:+6.2f} mm at +{t_peak:.1f} s, "
-          f"steam {steam_peak:.2f} kg/s")
-    print(f"  settling  level {level_end * 1000:+6.1f} mm")
-
-    assert steam_peak > steam_pre, "the step must raise steam demand"
-    assert swell > 0.010, f"expected a visible swell, got {swell * 1000:.1f} mm"
-    assert t_peak < 30.0, "the swell must lead, not lag, the flow change"
-    assert level_end < level_pre, "and the level must then fall away"
+    rise = {}
+    print("\n  level change after the load step [mm]   +3 s    peak   +119 s")
+    for reads in ("froth", "collapsed"):
+        s = SimSession()
+        s.load("builtin:load_step", {**PANEL_DEFAULT, "level_reads": reads})
+        s.set_speed(60)
+        s.run()
+        while s.sim.t < 420.0:
+            s.tick()
+        t, series = s.sim.historian.query(["drum_level", "steam_flow"], 280.0, 420.0, 5000)
+        level = 1e3 * (series["drum_level"] - np.interp(299.0, t, series["drum_level"]))
+        assert np.interp(303.0, t, series["steam_flow"]) > series["steam_flow"][0] + 1.0
+        rise[reads] = (np.interp(303.0, t, level), level.max(), level[-1])
+        print(f"  {reads:<38}" + "".join(f"{v:+7.1f}" for v in rise[reads]))
+    assert rise["froth"][0] > 10.0, "a visible swell within 3 s"
+    assert rise["froth"][0] > 3.0 * rise["collapsed"][0]
+    assert rise["froth"][2] < rise["froth"][1], "and it subsides"

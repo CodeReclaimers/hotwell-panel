@@ -1,0 +1,15 @@
+# Sunset meets the evening peak, on the plant with solar field and battery.
+# 15:00 to 21:00 of the design daily load in hotwell's scripts/solar_battery_sizing.py:
+# the load climbs from 56 to 66 MW while the sun goes down at about 18:00, and a
+# cloud crosses the field at 15:30. The battery holds the generator at its starting
+# output until it runs out, so somebody has to plan: raise the generator early
+# enough (procedure NOP-05) to keep charge for the peak.
+name: solar_evening
+seed: 42
+init: {start_hour: 15.0, mode: islanded}
+daily_load: [[0, 46], [4, 40], [6, 42], [9, 56], [16, 56], [18.5, 66], [21, 66], [24, 46]]
+events:
+  - {t: 1800.0, type: cloud, depth: 0.8, ramp_s: 60.0, duration_s: 900.0}
+end: {max_t: 21600}
+# The plant this scenario is for (read by the panel; hotwell ignores it).
+panel: {solar: true, battery: true, battery_charge: 0.6}

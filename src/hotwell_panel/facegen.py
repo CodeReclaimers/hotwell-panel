@@ -20,8 +20,8 @@ import math
 from typing import Any
 
 from hotwell.protection.tables import ProtectionTable
-from hotwell.sensors import OBSERVATION_SPEC
 
+from hotwell_panel.contracts import PLANTS, contract
 from hotwell_panel.displayunits import display_table
 
 SWEEP = 270.0          # degrees of arc
@@ -37,7 +37,7 @@ INK = "#1a1a1a"
 AMBER = "#d99a00"
 RED = "#c0392b"
 
-_SPEC = {s.name: s for s in OBSERVATION_SPEC}
+_SPEC = {s.name: s for s in contract(PLANTS[-1]).instruments}
 
 
 def _angle(frac: float) -> float:

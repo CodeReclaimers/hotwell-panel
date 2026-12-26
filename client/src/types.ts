@@ -10,7 +10,7 @@
  * signatures rather than pretending to a precision the contract does not have.
  */
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /**
  * §4: the client refuses to run on a `protocol_version` mismatch. Returns the
@@ -62,6 +62,7 @@ export interface ScenarioInfo {
   load_mw: number;
   mode: string;
   max_t: number;
+  start_hour: number;
 }
 
 export interface ScenarioListing {
@@ -69,12 +70,22 @@ export interface ScenarioListing {
   name: string;
   source: string;
   self_playing?: boolean;
+  /** The plant the scenario was written for, every setting filled in. */
+  plant: Fidelity;
   [key: string]: unknown;
 }
 
 export interface Fidelity {
   drum_model: string;
   three_element: boolean;
+  level_reads: string;
+  economizer: boolean;
+  solar: boolean;
+  battery: boolean;
+  clouds: number;
+  battery_charge: number;
+  noise: boolean;
+  start_hour: number | null;
   [key: string]: unknown;
 }
 
@@ -90,6 +101,12 @@ export interface SimStatus {
   dt: number;
   max_t: number;
   missed_deadlines: number;
+  /** '' while running; else plant_dead | envelope_exit | max_t */
+  end_reason: string;
+  /** time of day at the plant [h] */
+  clock_hour: number | null;
+  /** what the background operator is doing */
+  procedure: { id: string; step: string; text: string } | null;
   [key: string]: unknown;
 }
 
@@ -118,6 +135,11 @@ export interface ElementOptions {
   step_mw?: number;
   pens?: string[];
   span_min?: number;
+  indicator?: string;
+  limit_action?: string;
+  target_action?: string;
+  power_action?: string;
+  full_mw?: number;
   [key: string]: unknown;
 }
 
@@ -145,6 +167,21 @@ export interface GroupBox extends Region {
   title: string;
 }
 
+/** One operating position. */
+export interface ManifestPanel {
+  id: string;
+  title: string;
+  annunciator: AnnunciatorGrid;
+  /** alarm ids on this panel; null = every window (the unit overview) */
+  windows: string[] | null;
+  /** first-out labels without a window that this panel answers for */
+  trips: string[];
+  regions: Record<string, Region>;
+  groups: GroupBox[];
+  mimic: string | null;
+  elements: ManifestElement[];
+}
+
 export interface AnnunciatorGrid {
   x: number;
   y: number;
@@ -156,12 +193,59 @@ export interface AnnunciatorGrid {
 
 export interface Manifest {
   version: number;
-  canvas: { w: number; h: number };
-  regions: Record<string, Region>;
-  groups: GroupBox[];
-  annunciator: AnnunciatorGrid | null;
+  canvas: { width: number; height: number };
   unplaced: Record<string, string>;
-  elements: ManifestElement[];
+  panels: ManifestPanel[];
+}
+
+// ------------------------------------------------- forms, procedures, glasses
+
+/** One control of a server-described form. */
+export interface FormParam {
+  name: string;
+  kind: 'choice' | 'number';
+  choices: string[];
+  default: string | number;
+  unit: string;
+  /** shown only while another parameter has this value */
+  when?: Record<string, string>;
+}
+
+export interface Injectable {
+  event: string;
+  label: string;
+  params: FormParam[];
+}
+
+export interface ProcedureStep {
+  id: string;
+  text: string;
+  detail: string;
+}
+
+/** Texts carry `{param}` placeholders. */
+export interface ProcedureDoc {
+  id: string;
+  title: string;
+  purpose: string;
+  params: FormParam[];
+  applies_when: string;
+  steps: ProcedureStep[];
+  contingencies: ProcedureStep[];
+}
+
+export interface LocalIndicatorSpec {
+  name: string;
+  lo: number;
+  hi: number;
+  description: string;
+}
+
+export interface ActionSpec {
+  key: string;
+  kind: string;
+  lo: number | null;
+  hi: number | null;
 }
 
 // ------------------------------------------------------- server -> client
@@ -173,14 +257,18 @@ export interface HelloMsg {
   scenario: ScenarioInfo | null;
   fidelity: Fidelity;
   status: SimStatus;
-  obs_spec: { name: string; [key: string]: unknown }[];
+  obs_spec: { name: string; units: string; [key: string]: unknown }[];
   obs_spec_digest: string;
-  action_schema: Record<string, unknown>[];
+  action_schema: ActionSpec[];
   display_units: Record<string, DisplayDescriptor>;
   annunciator: AnnunciatorWindowSpec[];
   scenarios: ScenarioListing[];
   gauge_faces: Record<string, string>;
   manifest: Manifest;
+  injectables: Injectable[];
+  procedures: ProcedureDoc[];
+  local_indicators: LocalIndicatorSpec[];
+  recent_events: EventMsg[];
 }
 
 export type AlarmState = 'active' | 'acknowledged';
@@ -200,7 +288,9 @@ export interface LoopsBlock {
   three_element?: boolean;
   loads_mw?: Record<string, number>;
   governor?: LoopState;
-  [loop: string]: LoopState | boolean | Record<string, number> | undefined;
+  solar?: { limit_mw: number | null };
+  battery?: { mode: string; gen_target_mw: number; power_mw: number };
+  [loop: string]: object | boolean | Record<string, number> | undefined;
 }
 
 export interface FrameMsg {
@@ -284,4 +374,6 @@ export type InstructorCommand =
   | 'speed'
   | 'reset'
   | 'inject_event'
-  | 'export_session';
+  | 'export_session'
+  | 'procedure_start'
+  | 'procedure_stop';

@@ -8,10 +8,19 @@
    */
   import { annunciator, groupClasses, windowClasses } from '../lib/annunciator.svelte';
   import { store } from '../lib/frame.svelte';
-  import type { AnnunciatorWindowSpec } from '../types';
+  import type { AnnunciatorWindowSpec, ManifestPanel } from '../types';
 
-  const grid = $derived(store.hello?.manifest.annunciator ?? null);
-  const specs = $derived(store.hello?.annunciator ?? []);
+  let { panel }: { panel: ManifestPanel } = $props();
+
+  const grid = $derived(panel.annunciator);
+  /** This panel's windows in its own order; the overview's in table order. */
+  const specs = $derived.by(() => {
+    const all = store.hello?.annunciator ?? [];
+    if (panel.windows === null) return all;
+    return panel.windows.flatMap((id) => all.filter((w) => w.id === id));
+  });
+  /** An operating panel has room for larger lettering than the overview. */
+  const lineH = $derived(grid.cell_h >= 32 ? 14 : 9);
 
   interface Cell {
     x: number;
@@ -20,7 +29,6 @@
   }
 
   const cells = $derived.by((): Cell[] => {
-    if (!grid) return [];
     const out: Cell[] = [];
     for (let i = 0; i < grid.cols * grid.rows; i += 1) {
       out.push({
@@ -33,8 +41,7 @@
   });
 </script>
 
-{#if grid}
-  {#each cells as cell, i (i)}
+{#each cells as cell, i (i)}
     {#if cell.spec}
       {@const w = annunciator.windows[cell.spec.id]}
       {#if w}
@@ -46,8 +53,8 @@
                declares it. -->
           {#each cell.spec.legend as line, n (n)}
             <text x={cell.x + grid.cell_w / 2}
-                  y={cell.y + grid.cell_h / 2 + (cell.spec.legend.length > 1 ? -3 : 3) + n * 9}
-                  class="ann-legend">{line}</text>
+                  y={cell.y + grid.cell_h / 2 + (n - (cell.spec.legend.length - 1) / 2) * lineH + lineH / 3}
+                  class={`ann-legend${lineH > 9 ? ' large' : ''}`}>{line}</text>
           {/each}
           <text x={cell.x + grid.cell_w - 5} y={cell.y + 9} class="ann-fo-tag">
             {w.firstOut ? '1ST' : ''}
@@ -60,5 +67,4 @@
               height={grid.cell_h - 4} rx="1" class="ann-window spare" />
       </g>
     {/if}
-  {/each}
-{/if}
+{/each}

@@ -1,16 +1,25 @@
 <script lang="ts">
   /**
-   * The hand-authored mimic one-line (§2, §6): `board.svg` inlined verbatim
-   * via `{@html}`. The template is opaque data with placement slots — nodes
-   * declare `data-pump` / `data-indication` / `data-flow`, and this component
-   * drives their classes from frames; nothing animates by itself (§6.2).
+   * The panel's hand-authored mimic (§2, §6): one file of `mimics/`, named by
+   * the manifest, inlined verbatim via `{@html}`. The drawing is opaque data;
+   * its nodes declare `data-*` hooks and this component drives their classes
+   * from frames; nothing animates by itself (§6.2).
    *
    * The imperative class toggling is deliberate: the SVG is authored outside
    * Svelte, so a single `$effect` keyed on the frame is the honest interface
    * to it — the same contract the vanilla client had.
    */
-  import boardSvg from '../board.svg?raw';
   import { store } from '../lib/frame.svelte';
+
+  let { name }: { name: string } = $props();
+
+  const DRAWINGS = import.meta.glob<string>('../mimics/*.svg', {
+    query: '?raw', import: 'default', eager: true,
+  });
+  const drawing = $derived(DRAWINGS[`../mimics/${name}.svg`] ?? '');
+
+  /** A valve reads open once it is off its seat by more than this. */
+  const SEATED = 0.01;
 
   let host: SVGGElement | undefined = $state();
 
@@ -18,6 +27,7 @@
     pumps: { node: Element; pump: string }[];
     indications: { node: Element; key: string; base: string }[];
     flows: { node: Element; signal: string }[];
+    valves: { node: Element; signal: string }[];
   }
   let slots: Slots | null = null;
 
@@ -35,8 +45,20 @@
       flows: [...root.querySelectorAll('[data-flow]')].map((node) => ({
         node, signal: node.getAttribute('data-flow')!,
       })),
+      valves: [...root.querySelectorAll('[data-valve]')].map((node) => ({
+        node, signal: node.getAttribute('data-valve')!,
+      })),
     };
   }
+
+  // Optional equipment: what the loaded plant does not have is not drawn.
+  $effect(() => {
+    if (!host) return;
+    for (const node of host.querySelectorAll('[data-requires]')) {
+      const fitted = Boolean(store.hello?.fidelity[node.getAttribute('data-requires')!]);
+      (node as SVGElement).style.display = fitted ? '' : 'none';
+    }
+  });
 
   $effect(() => {
     const f = store.frame; // reactive dependency: re-run per frame
@@ -52,15 +74,21 @@
     for (const m of slots.indications) {
       const on = store.indication(m.key);
       m.node.setAttribute('class', on
-        ? `${m.base} ${m.key === 'breaker_closed' ? 'closed' : 'on'}` : m.base);
+        ? `${m.base} ${m.node.classList.contains('breaker-sym') ? 'closed' : 'on'}` : m.base);
     }
     // Marching dashes only where flow is actually moving (§6.2).
     for (const fl of slots.flows) {
       const v = f.values[fl.signal];
-      const flowing = v !== undefined && Math.abs(v) > 0.5; // kg/s
-      fl.node.classList.toggle('flowing', flowing);
+      // 0.05 kg/s: makeup trickles at a fraction of a kg/s. Watts are far above.
+      fl.node.classList.toggle('flowing', v !== undefined && Math.abs(v) > 0.05);
+      fl.node.classList.toggle('reverse', v < 0);
+    }
+    for (const vl of slots.valves) {
+      const open = (f.values[vl.signal] ?? 0) > SEATED;
+      vl.node.classList.toggle('open', open);
+      vl.node.classList.toggle('shut', !open);
     }
   });
 </script>
 
-<g bind:this={host}>{@html boardSvg}</g>
+<g bind:this={host}>{@html drawing}</g>

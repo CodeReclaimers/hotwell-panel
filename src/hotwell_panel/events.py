@@ -24,12 +24,19 @@ from hotwell.simulator import Simulator
 from hotwell_panel.protocol import Event
 
 # Sequence-of-events log column widths (line-printer styling, §8.2).
-_CAT_W, _ID_W = 7, 16
+_CAT_W, _ID_W = 6, 19
 
 
 def soe_line(category: str, ident: str, detail: str) -> str:
     """One fixed-column sequence-of-events line."""
-    return f"{category:<{_CAT_W}}{ident:<{_ID_W}}{detail}"
+    return f"{category:<{_CAT_W}} {ident:<{_ID_W}} {detail}"
+
+
+#: Connections the board shows, other than the generator breaker:
+#: indication -> SOE name. Those a plant lacks never appear.
+CONNECTIONS = {"nonvital_connected": "NON-VITAL LOAD",
+               "solar_connected": "SOLAR FIELD",
+               "battery_connected": "BATTERY"}
 
 
 def pump_label(pump: str) -> str:
@@ -48,6 +55,8 @@ class EventSynthesizer:
     _sv_open: bool = False
     _breaker: bool = True
     _dead: bool = False
+    _connected: dict[str, bool] = field(default_factory=dict)
+    _ended: bool = False
     _primed: bool = False
 
     def prime(self, sim: Simulator) -> None:
@@ -62,7 +71,13 @@ class EventSynthesizer:
         self._sv_open = bool(sim.disc.safety_open)
         self._breaker = bool(sim.disc.breaker_closed)
         self._dead = bool(sim.disc.plant_dead)
+        self._connected = self._connections(sim)
         self._primed = True
+
+    @staticmethod
+    def _connections(sim: Simulator) -> dict[str, bool]:
+        ind = sim.last_obs.indications
+        return {k: bool(ind[k]) for k in CONNECTIONS if k in ind}
 
     # ------------------------------------------------------------------ diff
 
@@ -176,6 +191,21 @@ class EventSynthesizer:
                 is_trip=not self._breaker,
                 text=soe_line("BKR", "GEN OUTPUT",
                               "CLOSED" if self._breaker else "OPEN")))
+        now = self._connections(sim)
+        for key, on in now.items():
+            if on != self._connected.get(key):
+                out.append(Event(
+                    tick=tick, t=t, kind="breaker", id=key,
+                    state="closed" if on else "open", is_trip=False,
+                    text=soe_line("BKR", CONNECTIONS[key],
+                                  "CONNECTED" if on else "DISCONNECTED")))
+        self._connected = now
+        if sim.envelope_exit is not None and not self._ended:
+            self._ended = True
+            out.append(Event(
+                tick=tick, t=t, kind="envelope_exit", id="MODEL", state="ended",
+                is_trip=True,
+                text=soe_line("MODEL", "RUN ENDED", sim.envelope_exit)))
         if bool(disc.plant_dead) and not self._dead:
             self._dead = True
             out.append(Event(

@@ -1,53 +1,75 @@
 <script module lang="ts">
-  // Drawer visibility survives the per-hello remount (the vanilla client kept
-  // it as a class on a persistent div; LOAD/RESET must not slam the drawer).
-  let open = $state(false);
+  // Which tab of the drawer is open survives the per-hello remount: LOAD and
+  // RESET must not slam it.
+  let open = $state<'' | 'instructor' | 'procedures'>('');
 </script>
 
 <script lang="ts">
   /**
-   * Instructor station (§9): a collapsible bottom drawer. Deliberately plain
-   * HTML with modern flat styling, not SVG benchboard — it is out-of-fiction,
-   * and looking like part of the 1970s board would be a lie about what the
-   * player is touching (§9, §10).
+   * The drawer under the board: the instructor station (§9) and the procedure
+   * book. Plain HTML with modern flat styling, not SVG benchboard: it is out of
+   * the fiction, and looking like part of the 1970s board would be a lie about
+   * what the player is touching (§9, §10).
    *
-   * The casualty-insertion forms are generated from the injectable event types
-   * the protocol advertises, and the instrument picker from the observation
-   * spec, so a core release that adds an instrument shows up here without an
-   * edit.
+   * The event form is drawn from the list the server sends for the loaded plant
+   * (injection.py), so a fault hotwell adds appears here without an edit.
    */
   import * as audio from '../lib/audio';
   import { store } from '../lib/frame.svelte';
+  import { collect, defaults } from '../lib/plantform';
+  import type { FormValues } from '../lib/plantform';
   import type { Connection } from '../lib/ws';
+  import type { Fidelity, FormParam } from '../types';
+  import ProcedureBook from './ProcedureBook.svelte';
+  import ServerForm from './ServerForm.svelte';
 
   let { conn }: { conn: Connection } = $props();
 
-  const PUMPS = ['cp1', 'cp2', 'fp1', 'fp2'];
-  const SPEEDS = [1, 2, 5];
+  const SPEEDS = [1, 2, 5, 20, 60];
 
   const hello = store.hello!; // mounted under {#key store.hello} with hello set
 
   // Form state, initialised from the current hello (remount refreshes it).
-  let scenRef = $state(hello.scenario ? hello.status.scenario_ref : '');
-  let drum = $state(hello.fidelity.drum_model ?? 'astrom_bell');
-  let elem = $state(hello.fidelity.three_element ? '3' : '1');
-  let speed = $state('1');
-  let tripPump = $state('cp1');
-  let inhibitPump = $state('cp2');
-  let faultInstr = $state('drum_level');
-  let faultKind = $state('bias');
-  let faultBias = $state(-0.1);
-  let loadTarget = $state('nonvital');
-  let loadDelta = $state(6.0);
-  let airFrac = $state(0.02);
+  let scenRef = $state(hello.status.scenario_ref || (hello.scenarios[0]?.ref ?? ''));
+  let plant = $state<Fidelity>({ ...hello.fidelity });
+  // From the server: another window may have changed it.
+  const speed = $derived(String(store.frame?.status.speed ?? hello.status.speed));
+  let event = $state(hello.injectables[0]?.event ?? '');
+  let values = $state<FormValues>(defaults(hello.injectables[0]?.params ?? []));
   let muted = $state(audio.isMuted());
+
+  const form = $derived(hello.injectables.find((f) => f.event === event) ?? null);
+
+  /** A scenario knows the plant it was written for; start from that. */
+  function pickScenario(ref: string): void {
+    scenRef = ref;
+    const listing = hello.scenarios.find((s) => s.ref === ref);
+    if (listing) plant = { ...listing.plant };
+  }
+
+  function pickEvent(next: string): void {
+    event = next;
+    values = defaults(hello.injectables.find((f) => f.event === next)?.params ?? []);
+  }
+
+  /** Instrument faults are entered in the instrument's own SI unit. */
+  function unitOf(p: FormParam): string {
+    const units = hello.obs_spec.find((s) => s.name === values['target'])?.units ?? '';
+    return p.unit.replace('{unit}', units);
+  }
+
+  function load(): void {
+    conn.instructor('load_scenario', { ref: scenRef, fidelity: {
+      ...$state.snapshot(plant), battery: plant.solar && plant.battery } });
+  }
 
   const auditText = $derived.by(() => {
     const a = store.frame?.audit;
     if (!a) return '—';
     return `mass drift ${(a.mass_drift_frac * 100).toFixed(6)} % | `
       + `energy residual ${(a.energy_residual_frac * 100).toFixed(4)} % | `
-      + `relief ${a.relief_kg.toFixed(1)} kg`;
+      + `relief ${a.relief_kg.toFixed(1)} kg | leak ${a.leak_kg.toFixed(1)} kg | `
+      + `makeup ${a.makeup_kg.toFixed(1)} kg | spill ${a.spill_kg.toFixed(1)} kg`;
   });
   const seedText = $derived.by(() => {
     const f = store.frame;
@@ -66,15 +88,28 @@
     audio.setMuted(!audio.isMuted());
     muted = audio.isMuted();
   }
+
+  function toggle(which: 'instructor' | 'procedures'): void {
+    open = open === which ? '' : which;
+  }
 </script>
 
-<div id="instructor" class:open>
-  <button class="ins-toggle" onclick={() => { open = !open; }}>INSTRUCTOR STATION</button>
+<div id="instructor" class:open={open !== ''}>
+  <div class="ins-toggles">
+    <button class="ins-toggle" class:selected={open === 'instructor'}
+            onclick={() => toggle('instructor')}>INSTRUCTOR STATION</button>
+    <button class="ins-toggle nop-toggle" class:selected={open === 'procedures'}
+            onclick={() => toggle('procedures')}>PROCEDURE BOOK</button>
+  </div>
+  {#if open === 'procedures'}
+    <ProcedureBook {conn} />
+  {:else}
   <div class="ins-body">
     <div class="ins-group">
-      <h3>SCENARIO</h3>
+      <h3>SCENARIO AND PLANT</h3>
       <label class="ins-field"><span>scenario</span>
-        <select id="ins-scenario" bind:value={scenRef}>
+        <select id="ins-scenario" value={scenRef}
+                onchange={(e) => pickScenario(e.currentTarget.value)}>
           {#each hello.scenarios as s (s.ref)}
             <option value={s.ref}>
               {`${s.name} (${s.source}${s.self_playing ? ', self-playing' : ''})`}
@@ -83,23 +118,49 @@
         </select>
       </label>
       <label class="ins-field"><span>drum model</span>
-        <select id="ins-drum" bind:value={drum}>
+        <select id="ins-drum" bind:value={plant.drum_model}>
           <option value="astrom_bell">Åström–Bell (default)</option>
           <option value="two_state">two-state</option>
         </select>
       </label>
       <label class="ins-field"><span>level control</span>
-        <select id="ins-element" bind:value={elem}>
-          <option value="3">three-element (default)</option>
-          <option value="1">single-element (degraded)</option>
+        <select id="ins-element" bind:value={plant.three_element}>
+          <option value={true}>three-element (default)</option>
+          <option value={false}>single-element (degraded)</option>
         </select>
       </label>
-      <div class="ins-note">fidelity applies on the next LOAD — it constructs the simulator</div>
+      <label class="ins-field"><span>level reads</span>
+        <select id="ins-level-reads" bind:value={plant.level_reads}>
+          <option value="collapsed">water alone (default)</option>
+          <option value="froth">froth (shows shrink and swell)</option>
+        </select>
+      </label>
+      <div class="ins-checks">
+        <label><input id="ins-economizer" type="checkbox" bind:checked={plant.economizer} />
+          economizer</label>
+        <label><input id="ins-solar" type="checkbox" bind:checked={plant.solar} />
+          solar field</label>
+        <label><input id="ins-battery" type="checkbox" disabled={!plant.solar}
+                      bind:checked={plant.battery} /> battery</label>
+        <label><input id="ins-noise" type="checkbox" bind:checked={plant.noise} />
+          instrument and load noise</label>
+      </div>
+      {#if plant.solar}
+        <label class="ins-field"><span>random cloud</span>
+          <input id="ins-clouds" type="number" min="0" max="1" step="0.1"
+                 bind:value={plant.clouds} /><em>of the light, 0 to 1</em></label>
+      {/if}
+      {#if plant.solar && plant.battery}
+        <label class="ins-field"><span>battery charge</span>
+          <input id="ins-charge" type="number" min="0.1" max="0.9" step="0.1"
+                 bind:value={plant.battery_charge} /><em>at the start, 0.1 to 0.9</em></label>
+      {/if}
+      <label class="ins-field"><span>start hour</span>
+        <input id="ins-hour" type="number" min="0" max="23.9" step="0.5"
+               placeholder="scenario's" bind:value={plant.start_hour} /><em>h</em></label>
+      <div class="ins-note">applies on the next LOAD, which builds a new plant</div>
       <div class="ins-row">
-        <button id="ins-load" onclick={() => conn.instructor('load_scenario', {
-          ref: scenRef,
-          fidelity: { drum_model: drum, three_element: elem === '3' },
-        })}>LOAD</button>
+        <button id="ins-load" onclick={load}>LOAD</button>
         <button id="ins-reset" onclick={() => conn.instructor('reset')}>RESET</button>
       </div>
     </div>
@@ -111,62 +172,30 @@
         <button id="ins-freeze" onclick={() => conn.instructor('pause')}>FREEZE</button>
       </div>
       <label class="ins-field"><span>speed</span>
-        <select id="ins-speed" bind:value={speed}
-                onchange={() => conn.instructor('speed', { speed: Number(speed) })}>
+        <select id="ins-speed" value={speed}
+                onchange={(e) => conn.instructor('speed', { speed: Number(e.currentTarget.value) })}>
           {#each SPEEDS as s (s)}<option value={String(s)}>{s}x</option>{/each}
         </select>
       </label>
       <div class="ins-note">speed multiplies steps per wall tick; dt is always 0.05 s</div>
     </div>
 
-    <div class="ins-group wide">
+    <div class="ins-group">
       <h3>CASUALTY INSERTION</h3>
-      <div class="ins-row">
-        <select id="ins-trip-pump" bind:value={tripPump}>
-          {#each PUMPS as p (p)}<option value={p}>{p.toUpperCase()}</option>{/each}
-        </select>
-        <button id="ins-trip-btn" class="danger" onclick={() => conn.instructor('inject_event',
-          { event: 'trip_pump', params: { target: tripPump, reason: 'instructor' } })}>
-          TRIP PUMP</button>
-      </div>
-      <div class="ins-row">
-        <select id="ins-inhibit-pump" bind:value={inhibitPump}>
-          {#each PUMPS as p (p)}<option value={p}>{p.toUpperCase()}</option>{/each}
-        </select>
-        <button id="ins-inhibit-btn" onclick={() => conn.instructor('inject_event',
-          { event: 'inhibit_start', params: { target: inhibitPump } })}>INHIBIT START</button>
-      </div>
-      <div class="ins-row">
-        <select id="ins-fault-instr" bind:value={faultInstr}>
-          {#each hello.obs_spec as s (s.name)}<option value={s.name}>{s.name}</option>{/each}
-        </select>
-        <select id="ins-fault-kind" bind:value={faultKind}>
-          <option value="bias">bias</option>
-          <option value="stuck">stuck</option>
-        </select>
-        <input id="ins-fault-bias" type="number" step="0.01" bind:value={faultBias} />
-        <button id="ins-fault-btn" onclick={() => conn.instructor('inject_event',
-          { event: 'sensor_fault', params: { target: faultInstr, kind: faultKind,
-                                             bias: Number(faultBias) } })}>SENSOR FAULT</button>
-      </div>
-      <div class="ins-row">
-        <select id="ins-load-target" bind:value={loadTarget}>
-          <option value="nonvital">NON-VITAL</option>
-          <option value="vital">VITAL</option>
-        </select>
-        <input id="ins-load-delta" type="number" step="0.5" bind:value={loadDelta} />
-        <!-- §9 asks for a MW delta; hotwell's set_load takes absolute watts.
-             The server converts (SimSession._resolve_set_load) so the units
-             live in one tested place. -->
-        <button id="ins-load-btn" onclick={() => conn.instructor('inject_event',
-          { event: 'set_load', params: { target: loadTarget,
-                                         delta_mw: Number(loadDelta) } })}>LOAD STEP MW</button>
-      </div>
-      <div class="ins-row">
-        <input id="ins-air" type="number" step="0.01" bind:value={airFrac} />
-        <button id="ins-air-btn" onclick={() => conn.instructor('inject_event',
-          { event: 'set_air_ingress', params: { value: Number(airFrac) } })}>AIR INGRESS</button>
-      </div>
+      {#if form}
+        <label class="ins-field"><span>event</span>
+          <select id="ins-event" value={event} onchange={(e) => pickEvent(e.currentTarget.value)}>
+            {#each hello.injectables as f (f.event)}<option value={f.event}>{f.label}</option>{/each}
+          </select>
+        </label>
+        <ServerForm params={form.params} bind:values prefix="ins-p" {unitOf} />
+        <div class="ins-row">
+          <button id="ins-insert" class="danger" onclick={() => conn.instructor('inject_event',
+            { event, params: collect(form.params, $state.snapshot(values)) })}>INSERT</button>
+        </div>
+      {:else}
+        <div class="ins-note">load a scenario first</div>
+      {/if}
     </div>
 
     <div class="ins-group">
@@ -182,4 +211,5 @@
       <div class="ins-note" id="ins-export">{exportText}</div>
     </div>
   </div>
+  {/if}
 </div>

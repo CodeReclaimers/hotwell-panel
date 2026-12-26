@@ -26,6 +26,16 @@ export interface WindowRecord {
   spec: AnnunciatorWindowSpec;
   state: WindowState;
   firstOut: boolean;
+  /** order of activation, so a tab can name the oldest */
+  seq: number;
+}
+
+/** A trip hotwell reports by a label with no window (CP1_TRIP:overload). Its
+ *  panel's tab shows it until ACKNOWLEDGE is pressed there. */
+export interface TripNotice {
+  key: string; // the label up to the ':', as the manifest lists it
+  text: string;
+  seq: number;
 }
 
 /** Class list for a window's outer group — matches the CSS contract. */
@@ -47,15 +57,18 @@ export function windowClasses(w: WindowRecord, lampTest: boolean): string {
 export class AnnunciatorMachine {
   /** id -> record, in protection-table order (insertion order preserved). */
   windows = $state<Record<string, WindowRecord>>({});
+  notices = $state<TripNotice[]>([]);
   lampTest = $state(false);
+  private seq = 0;
 
   /** Build the window set from the hello's protection-table list. */
   install(specs: AnnunciatorWindowSpec[]): void {
     const next: Record<string, WindowRecord> = {};
     for (const spec of specs) {
-      next[spec.id] = { spec, state: DARK, firstOut: false };
+      next[spec.id] = { spec, state: DARK, firstOut: false, seq: 0 };
     }
     this.windows = next;
+    this.notices = [];
     this.lampTest = false;
   }
 
@@ -66,12 +79,21 @@ export class AnnunciatorMachine {
     if (alarmState === 'active') {
       // Re-activating a window that was ringing back starts the sequence over.
       w.state = FAST;
+      w.seq = this.seq += 1;
     } else if (alarmState === 'acknowledged') {
       w.state = STEADY;
     } else if (alarmState === 'clear') {
       // Cleared while lit: slow-flash until RESET (§7 ringback).
       w.state = w.state === DARK ? DARK : SLOW;
     }
+  }
+
+  /** A first-out label. Ignored when it has a window: that one shows it. */
+  onTrip(label: string): void {
+    if (this.windows[label]) return;
+    const [key, reason] = label.split(':');
+    const text = [key, reason].filter(Boolean).join(' ').replaceAll('_', ' ');
+    this.notices.push({ key, text: text.toUpperCase(), seq: this.seq += 1 });
   }
 
   /** Mark the initiating window of a trip sequence (§7 first-out).
@@ -83,9 +105,11 @@ export class AnnunciatorMachine {
     return true;
   }
 
-  /** RESET: drop every ringing-back window to dark, clear first-out tags. */
-  reset(): void {
-    for (const w of Object.values(this.windows)) {
+  /** RESET: drop ringing-back windows to dark and clear first-out tags, on the
+   *  given windows (null = all). */
+  reset(ids: string[] | null = null): void {
+    for (const [id, w] of Object.entries(this.windows)) {
+      if (ids !== null && !ids.includes(id)) continue;
       if (w.state === SLOW) w.state = DARK;
       w.firstOut = false;
     }
@@ -96,11 +120,17 @@ export class AnnunciatorMachine {
     this.lampTest = Boolean(on);
   }
 
-  /** Ids currently flashing — what an ACK button should acknowledge. */
-  flashing(): string[] {
+  /** Ids currently flashing among the given windows (null = all): what an
+   *  ACKNOWLEDGE button should acknowledge. */
+  flashing(ids: string[] | null = null): string[] {
     return Object.entries(this.windows)
-      .filter(([, w]) => w.state === FAST)
+      .filter(([id, w]) => w.state === FAST && (ids === null || ids.includes(id)))
       .map(([id]) => id);
+  }
+
+  /** ACKNOWLEDGE also takes in the window-less trips (null = all). */
+  dropNotices(keys: string[] | null = null): void {
+    this.notices = keys === null ? [] : this.notices.filter((n) => !keys.includes(n.key));
   }
 
   /**

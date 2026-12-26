@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from hotwell_panel import facegen
 from hotwell_panel import hello as hello_builder
 from hotwell_panel import manifest as manifest_mod
+from hotwell_panel.displayunits import units_for
 from hotwell_panel.protocol import ChartData, ProtocolError, encode, parse_client
 from hotwell_panel.session import ENDED, RUNNING, SimSession
 
@@ -31,24 +31,29 @@ WALL_HZ = 20.0
 DIST = Path(__file__).parents[2] / "client" / "dist"
 
 
-@dataclass
 class PanelAssets:
-    """Everything generated once at server start (§5.2, §6.1).
+    """The manifest and gauge faces for each plant (§5.2, §6.1).
 
-    The manifest is validated against the *installed* hotwell's contracts here,
-    so a core release that moves a contract fails at startup with every problem
-    listed rather than producing a subtly wrong board.
+    The manifest is validated against the *installed* hotwell's contracts, for
+    every plant the instructor can set up, at server start: a core release that
+    moves a contract fails there with every problem listed rather than producing
+    a subtly wrong board later.
     """
 
-    manifest: dict[str, Any]
-    gauge_faces: dict[str, str]
+    def __init__(self, manifest_path: Path | None = None) -> None:
+        self._manifest = manifest_mod.load_validated(manifest_path)
+        self._built: dict[frozenset[str], tuple[dict[str, Any], dict[str, str]]] = {}
 
-    @classmethod
-    def build(cls, session: SimSession,
-              manifest_path: Path | None = None) -> PanelAssets:
-        m = manifest_mod.load_validated(manifest_path, session.table)
-        return cls(manifest=m.to_dict(),
-                   gauge_faces=facegen.render_all(session.table))
+    def hello(self, session: SimSession) -> dict[str, Any]:
+        """The encoded hello for the session as it stands."""
+        c = session.contract
+        if c.options not in self._built:
+            self._built[c.options] = (self._manifest.for_plant(c).to_dict(),
+                                      facegen.render_all(
+                                          c.table, units_for(c.instrument_names)))
+        manifest, faces = self._built[c.options]
+        return encode(hello_builder.build(session, session.local_scenarios,
+                                          faces, manifest))
 
 
 class Broadcaster:
@@ -135,7 +140,7 @@ def create_app(session: SimSession | None = None, *, wall_hz: float = WALL_HZ,
                manifest_path: Path | None = None) -> FastAPI:
     """Build the app. `autostart=False` leaves the loop stopped for tests."""
     session = session or SimSession(local_scenarios=Path("scenarios"))
-    assets = PanelAssets.build(session, manifest_path)
+    assets = PanelAssets(manifest_path)
     bus = Broadcaster()
     loop = RealTimeLoop(session, bus, wall_hz=wall_hz)
 
@@ -159,9 +164,7 @@ def create_app(session: SimSession | None = None, *, wall_hz: float = WALL_HZ,
         await ws.accept()
         bus.add(ws)
         try:
-            await ws.send_json(encode(hello_builder.build(
-                session, session.local_scenarios, assets.gauge_faces,
-                assets.manifest)))
+            await ws.send_json(assets.hello(session))
             frame = session.frame()
             if frame is not None:
                 await ws.send_json(encode(frame))
@@ -194,8 +197,16 @@ async def _handle(ws: WebSocket, raw: Any, session: SimSession,
         session.submit_action(body["command"])
     elif mtype == "chart_query":
         await ws.send_json(encode(_chart(session, body)))
-    elif mtype == "instructor":
-        await _instructor(session, bus, assets, body["command"], body["params"])
+    else:
+        try:
+            if mtype == "read_local":
+                await bus.send([encode(session.read_local(body["name"]))])
+            else:
+                await _instructor(session, bus, assets, body["command"], body["params"])
+        except (KeyError, TypeError, ValueError, RuntimeError) as exc:
+            # A request this plant cannot take: say so, change nothing.
+            reason = exc.args[0] if exc.args else exc
+            await ws.send_json({"type": "error", "reason": str(reason)})
 
 
 def _chart(session: SimSession, body: dict[str, Any]) -> ChartData:
@@ -224,9 +235,7 @@ async def _instructor(session: SimSession, bus: Broadcaster,
     immediately so a paused panel still updates (§3.2)."""
     if command == "load_scenario":
         session.load(params["ref"], params.get("fidelity"))
-        await bus.send([encode(hello_builder.build(
-            session, session.local_scenarios, assets.gauge_faces,
-            assets.manifest))])
+        await bus.send([assets.hello(session)])
     elif command == "run":
         session.run()
     elif command == "pause":
@@ -235,11 +244,13 @@ async def _instructor(session: SimSession, bus: Broadcaster,
         session.set_speed(params["speed"])
     elif command == "reset":
         session.reset()
-        await bus.send([encode(hello_builder.build(
-            session, session.local_scenarios, assets.gauge_faces,
-            assets.manifest))])
+        await bus.send([assets.hello(session)])
     elif command == "inject_event":
         session.inject_event(params["event"], params.get("params", {}))
+    elif command == "procedure_start":
+        session.start_procedure(params.get("id", ""), params.get("params", {}))
+    elif command == "procedure_stop":
+        await bus.send([encode(e) for e in session.stop_procedure()])
     elif command == "export_session":
         path = session.export()
         await bus.send([{"type": "session_exported", "path": str(path),

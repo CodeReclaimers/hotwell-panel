@@ -49,6 +49,12 @@ export class SoeStore {
     }
   }
 
+  /** Take over the server's record: this window may have opened mid-run. */
+  load(events: EventMsg[]): void {
+    this.reset();
+    for (const ev of events) this.push(ev);
+  }
+
   /** Clear the plate and the log (new scenario / reset). */
   reset(): void {
     this.lines = [];
@@ -59,10 +65,10 @@ export class SoeStore {
   visible(): SoeLine[] {
     if (this.filter === 'alarms') {
       return this.lines.filter((l) =>
-        l.kind === 'alarm' || l.kind === 'first_out' || l.kind === 'plant_dead');
+        ['alarm', 'first_out', 'plant_dead', 'envelope_exit'].includes(l.kind));
     }
     if (this.filter === 'actions') {
-      return this.lines.filter((l) => l.kind === 'action');
+      return this.lines.filter((l) => ['action', 'procedure', 'local'].includes(l.kind));
     }
     return this.lines;
   }

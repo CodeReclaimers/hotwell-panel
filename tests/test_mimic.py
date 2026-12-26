@@ -1,6 +1,7 @@
-"""Mimic-completeness gate: validate the hand-authored one-line
-(client/src/board.svg) against the installed hotwell's contracts and its own
-geometry.
+"""Mimic-completeness gate: validate the hand-authored drawings
+(client/src/mimics/*.svg) against the installed hotwell's contracts and their
+own geometry. Coverage is over all of them together; geometry and hooks are per
+drawing.
 
 Two real omissions motivated this (progress-20260830): the LCV was never
 drawn, and the condenser sat off the exhaust run with the line passing under
@@ -23,10 +24,13 @@ from pathlib import Path
 
 import pytest
 from hotwell.plant import PUMP_NAMES, load_config
-from hotwell.sensors import OBSERVATION_SPEC
 from hotwell.simulator import Simulator
 
-BOARD = Path("client/src/board.svg")
+from hotwell_panel import manifest
+from hotwell_panel.contracts import PLANTS, contract
+from hotwell_panel.simconfig import build_config
+
+MIMICS = sorted(Path("client/src/mimics").glob("*.svg"))
 SYMBOL_CLASSES = ("vessel", "pump", "valve", "machine", "sv-stack", "breaker-sym")
 LINE_CLASSES = ("flow-line", "pipe", "shaft")
 TOL = 2.0            # px: endpoint-to-symbol/line tolerance
@@ -36,18 +40,18 @@ TEXT_TOL = (16.0, 10.0)  # px: looser box around a labeled terminal (e.g. BUS)
 # carries its reason; an unmapped, unwaived key fails the coverage test.
 WAIVED = {
     "design": "parameter block, not a component",
-    "firing": "burner/furnace is not on the flow path; firing shows on its gauge",
-    "actuators.firing": "same as `firing`",
     "audit": "bookkeeping, not hardware",
     "control": "loops live on the M/A stations, not the one-line",
     "pumps": "pump SYMBOLS are covered by the data-pump test below",
+    "sensors": "instruments are the gauges; coverage is the manifest's",
+    "local_indicators": "the gauge glasses are devices of their own; same",
 }
 
 
 # ------------------------------------------------------------------ parsing
 
 
-def load_board(path: Path = BOARD):
+def load_board(path: Path):
     """Parse the SVG fragment (wrapped exactly the way the client inlines it)."""
     root = ET.fromstring(f'<svg xmlns="http://www.w3.org/2000/svg">'
                          f"{path.read_text()}</svg>")
@@ -153,16 +157,23 @@ def collect(root):
 
 @pytest.fixture(scope="module")
 def board():
-    return collect(load_board())
+    """Every drawing's symbols and texts together, for the coverage tests."""
+    symbols, texts = {c: [] for c in SYMBOL_CLASSES}, []
+    for path in MIMICS:
+        sym, _, tx = collect(load_board(path))
+        for c, items in sym.items():
+            symbols[c] += items
+        texts += tx
+    return symbols, None, texts
 
 
 @pytest.fixture(scope="module")
 def contracts():
-    sim = Simulator(seed=0)
+    sim = Simulator(build_config({"solar": True, "battery": True}), seed=0)
     obs = sim.initialize_steady_state(60.0)
     return {
         "indications": set(obs.indications),
-        "instruments": {s.name for s in OBSERVATION_SPEC},
+        "instruments": contract(PLANTS[-1]).instrument_names,
         "cfg": load_config(),
     }
 
@@ -178,21 +189,27 @@ def test_every_pump_in_the_network_is_drawn(board):
         f"mimic pumps {sorted(drawn)} != plant pumps {sorted(PUMP_NAMES)}")
 
 
-def test_data_hooks_name_real_contract_keys(board, contracts):
-    _, _, _ = board
-    root = load_board()
+def test_every_panel_has_its_drawing():
+    named = {p.mimic for p in manifest.load().panels}
+    assert named == {p.stem for p in MIMICS}
+
+
+@pytest.mark.parametrize("path", MIMICS, ids=lambda p: p.stem)
+def test_data_hooks_name_real_contract_keys(path, contracts):
     hooks = {"data-pump": set(PUMP_NAMES),
              "data-indication": contracts["indications"],
-             "data-flow": contracts["instruments"]}
+             "data-flow": contracts["instruments"],
+             "data-valve": contracts["instruments"],
+             "data-requires": {"economizer", "solar", "battery"}}
     checked = 0
-    for el in walk(root):
+    for el in walk(load_board(path)):
         for attr, valid in hooks.items():
             v = el.get(attr)
             if v is not None:
                 checked += 1
                 assert v in valid, f"{attr}={v!r} names nothing in the contract"
-    print(f"\n  {checked} data-* hooks all name live contract keys")
-    assert checked >= 8  # pumps + flows + indications actually present
+    print(f"\n  {path.stem}: {checked} data-* hooks all name live contract keys")
+    assert checked >= 5
 
 
 def test_flow_network_components_all_drawn_or_waived(board, contracts):
@@ -208,6 +225,9 @@ def test_flow_network_components_all_drawn_or_waived(board, contracts):
         "loads": ["BUS"],
         "network.cv_lcv": ["LCV"], "network.cv_frv": ["FRV"],
         "actuators.throttle": ["THR"], "actuators.fw_valve": ["FRV"],
+        "firing": ["FURNACE", "FUEL"], "actuators.firing": ["FIRING"],
+        "makeup": ["MAKEUP", "CST"], "spill": ["SPILL"], "economizer": ["ECON"],
+        "solar": ["SOLAR FIELD"], "battery": ["BATTERY"],
     }
     class_of = {"safety_valve": "sv-stack"}
 
@@ -255,9 +275,10 @@ def _seg_dist(p, a, b):
     return ((px - cx) ** 2 + (py - cy) ** 2) ** 0.5
 
 
-def test_every_line_endpoint_lands_on_something(board):
+@pytest.mark.parametrize("path", MIMICS, ids=lambda p: p.stem)
+def test_every_line_endpoint_lands_on_something(path):
     """The condenser bug, generalized: no line may end in mid-air."""
-    symbols, lines, texts = board
+    symbols, lines, texts = collect(load_board(path))
     boxes = [box for c in SYMBOL_CLASSES for _, box in symbols[c]]
     dangling = []
     for li, (el, polys) in enumerate(lines):

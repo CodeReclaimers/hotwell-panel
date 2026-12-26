@@ -1,0 +1,87 @@
+<!--
+  Unit overview one-line: hotwell, condensate pumps, deaerator, feed pumps, boiler,
+  turbine-generator, bus, condenser and back; makeup and spill to the condensate
+  storage tank (CST) underneath. Band y = 176..296, above the gauges.
+  Hooks, all driven by Mimic.svelte: data-flow (instrument: marching dashes while
+  it is nonzero), data-pump, data-valve (position instrument: green open, red shut),
+  data-indication, data-requires (hidden unless the plant has that equipment).
+-->
+<g class="mimic small">
+  <rect class="vessel" x="16" y="200" width="72" height="24" rx="3"/>
+  <text class="vessel-label" x="52" y="215">HOTWELL</text>
+  <path class="flow-line" data-flow="makeup_flow" d="M32 276 V224"/>
+  <g class="valve" data-valve="makeup_valve_pos">
+    <path d="M25 243 L39 257 L25 257 L39 243 Z"/>
+  </g>
+  <text class="tag" x="17" y="253">MU</text>
+  <path class="flow-line" data-flow="spill_flow" d="M58 224 V276"/>
+  <g class="valve" data-valve="spill_valve_pos">
+    <path d="M51 243 L65 257 L51 257 L65 243 Z"/>
+  </g>
+  <text class="tag" x="73" y="253">SP</text>
+  <rect class="vessel" x="16" y="276" width="72" height="18" rx="3"/>
+  <text class="vessel-label" x="52" y="288">CST</text>
+  <path class="flow-line" data-flow="condensate_flow" d="M88 212 H188"/>
+  <path class="pipe" d="M124 212 V232 H160 V212"/>
+  <circle class="pump" data-pump="cp1" cx="142" cy="212" r="8"/>
+  <circle class="pump" data-pump="cp2" cx="142" cy="232" r="8"/>
+  <text class="tag" x="142" y="198">CP 1/2</text>
+  <g class="valve" data-valve="da_lcv_pos">
+    <path d="M188 205 L204 219 L204 205 L188 219 Z"/>
+  </g>
+  <text class="tag" x="196" y="199">LCV</text>
+  <path class="flow-line" data-flow="condensate_flow" d="M204 212 H232"/>
+  <rect class="vessel" x="232" y="200" width="64" height="24" rx="3"/>
+  <text class="vessel-label" x="264" y="215">DA</text>
+  <path class="flow-line" data-flow="feed_flow" d="M296 212 H418"/>
+  <path class="pipe" d="M330 212 V232 H366 V212"/>
+  <circle class="pump" data-pump="fp1" cx="348" cy="212" r="8"/>
+  <circle class="pump" data-pump="fp2" cx="348" cy="232" r="8"/>
+  <text class="tag" x="348" y="198">FP 1/2</text>
+  <g class="valve" data-valve="fw_valve_pos">
+    <path d="M418 205 L434 219 L434 205 L418 219 Z"/>
+  </g>
+  <text class="tag" x="426" y="199">FRV</text>
+  <path class="flow-line" data-flow="feed_flow" d="M434 212 H528"/>
+  <g data-requires="economizer">
+  <rect class="vessel" x="456" y="201" width="48" height="22" rx="3"/>
+  <text class="vessel-label" x="480" y="215">ECON</text>
+  </g>
+  <rect class="vessel drum" x="528" y="199" width="104" height="26" rx="13"/>
+  <text class="vessel-label" x="580" y="215">DRUM</text>
+  <path class="pipe" d="M604 199 V191"/>
+  <path class="sv-stack" data-indication="safety_valve_open" d="M598 191 H610 L604 183 Z"/>
+  <path class="flow-line" data-flow="steam_flow" d="M632 212 H660"/>
+  <g class="valve" data-valve="throttle_pos">
+    <path d="M660 205 L676 219 L676 205 L660 219 Z"/>
+  </g>
+  <text class="tag" x="668" y="199">THR</text>
+  <path class="flow-line" data-flow="steam_flow" d="M676 212 H704"/>
+  <path class="machine" d="M704 202 L744 196 L744 228 L704 222 Z"/>
+  <text class="tag" x="724" y="215">TURB</text>
+  <path class="shaft" d="M744 212 H759"/>
+  <circle class="machine gen" cx="772" cy="212" r="13"/>
+  <text class="tag" x="772" y="215">GEN</text>
+  <path class="pipe" d="M785 212 H802"/>
+  <g class="breaker-sym" data-indication="breaker_closed">
+    <rect x="802" y="205" width="14" height="14" rx="2"/>
+  </g>
+  <path class="pipe" d="M816 212 H836"/>
+  <text class="tag" x="847" y="215">BUS</text>
+  <path class="pipe" data-requires="solar" d="M836 212 V184"/>
+  <path class="pipe" data-requires="solar" d="M836 184 H856"/>
+  <g class="breaker-sym" data-indication="solar_connected" data-requires="solar">
+    <rect x="856" y="177" width="14" height="14" rx="2"/>
+  </g>
+  <text class="tag" data-requires="solar" x="892" y="187">SOLAR</text>
+  <path class="pipe" data-requires="battery" d="M836 200 H856"/>
+  <g class="breaker-sym" data-indication="battery_connected" data-requires="battery">
+    <rect x="856" y="193" width="14" height="14" rx="2"/>
+  </g>
+  <text class="tag" data-requires="battery" x="892" y="203">BATT</text>
+  <path class="flow-line" data-flow="steam_flow" d="M724 225 V246 H852"/>
+  <rect class="vessel" x="852" y="234" width="56" height="24" rx="3"/>
+  <text class="vessel-label" x="880" y="249">COND</text>
+  <path class="flow-line return" data-flow="condensate_flow" d="M880 258 V268 H82 V224"/>
+  <text class="tag return-tag" x="470" y="264">CONDENSATE RETURN</text>
+</g>

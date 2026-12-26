@@ -6,11 +6,13 @@ they are testable without a session.
 """
 from __future__ import annotations
 
+from math import isfinite
 from typing import Any
 
 from hotwell.simulator import Simulator
 
-LOOP_NAMES = ("drum_level", "drum_pressure", "da_level")
+LOOP_NAMES = ("drum_level", "drum_pressure", "da_level",
+              "hotwell_level", "hotwell_spill")
 
 
 def loop_state(sim: Simulator) -> dict[str, Any]:
@@ -34,6 +36,14 @@ def loop_state(sim: Simulator) -> dict[str, Any]:
         "droop": ctl.gov.droop,
         "output": sim.commands.throttle_cmd,
     }
+    if sim.solar is not None:
+        # No limit is infinity in the core, which JSON cannot carry.
+        limit = sim.solar_limit / 1e6
+        out["solar"] = {"limit_mw": limit if isfinite(limit) else None}
+    if sim.battery_ctl is not None:
+        bat = sim.battery_ctl
+        out["battery"] = {"mode": bat.mode, "gen_target_mw": bat.target / 1e6,
+                          "power_mw": bat.manual / 1e6}
     out["three_element"] = bool(ctl.three_element)
     out["loads_mw"] = load_blocks(sim)
     return out
@@ -56,4 +66,7 @@ def audit_block(sim: Simulator) -> dict[str, float]:
             "mass_drift_frac_per_hour": rep.mass_drift_frac_per_hour,
             "energy_residual_frac": rep.energy_residual_frac,
             "energy_residual_w": rep.energy_residual,
-            "relief_kg": rep.mass_relief_integrated}
+            "relief_kg": rep.mass_relief_integrated,
+            "leak_kg": rep.mass_leak_integrated,
+            "makeup_kg": rep.mass_makeup_integrated,
+            "spill_kg": rep.mass_spill_integrated}

@@ -1,0 +1,54 @@
+<!--
+  Condensate and feedwater: condensate storage tank (CST) makeup and spill, hotwell,
+  condensate pumps, level control valve (LCV), deaerator (DA), feed pumps, feed
+  regulating valve (FRV), economizer when fitted, drum. Band y = 168..264.
+  Hooks, all driven by Mimic.svelte: data-flow (instrument: marching dashes while
+  it is nonzero), data-pump, data-valve (position instrument: green open, red shut),
+  data-indication, data-requires (hidden unless the plant has that equipment).
+-->
+<g class="mimic large">
+  <rect class="vessel" x="24" y="230" width="72" height="26" rx="3"/>
+  <text class="vessel-label" x="60" y="246">CST</text>
+  <path class="flow-line" data-flow="makeup_flow" d="M60 230 V198 H184"/>
+  <g class="valve" data-valve="makeup_valve_pos">
+    <path d="M111 190 L129 206 L129 190 L111 206 Z"/>
+  </g>
+  <text class="tag" x="120" y="184">MAKEUP</text>
+  <path class="flow-line" data-flow="spill_flow" d="M224 212 V243 H96"/>
+  <g class="valve" data-valve="spill_valve_pos">
+    <path d="M143 235 L161 251 L161 235 L143 251 Z"/>
+  </g>
+  <text class="tag" x="152" y="229">SPILL</text>
+  <rect class="vessel" x="184" y="184" width="80" height="28" rx="3"/>
+  <text class="vessel-label" x="224" y="201">HOTWELL</text>
+  <path class="flow-line" data-flow="condensate_flow" d="M264 198 H396"/>
+  <path class="pipe" d="M300 198 V230 H352 V198"/>
+  <circle class="pump" data-pump="cp1" cx="326" cy="198" r="10"/>
+  <circle class="pump" data-pump="cp2" cx="326" cy="230" r="10"/>
+  <text class="tag" x="326" y="183">CP-1</text>
+  <text class="tag" x="326" y="252">CP-2</text>
+  <g class="valve" data-valve="da_lcv_pos">
+    <path d="M396 190 L414 206 L414 190 L396 206 Z"/>
+  </g>
+  <text class="tag" x="405" y="184">LCV</text>
+  <path class="flow-line" data-flow="condensate_flow" d="M414 198 H488"/>
+  <rect class="vessel" x="488" y="184" width="80" height="28" rx="3"/>
+  <text class="vessel-label" x="528" y="201">DA</text>
+  <path class="flow-line" data-flow="feed_flow" d="M568 198 H704"/>
+  <path class="pipe" d="M604 198 V230 H656 V198"/>
+  <circle class="pump" data-pump="fp1" cx="630" cy="198" r="10"/>
+  <circle class="pump" data-pump="fp2" cx="630" cy="230" r="10"/>
+  <text class="tag" x="630" y="183">FP-1</text>
+  <text class="tag" x="630" y="252">FP-2</text>
+  <g class="valve" data-valve="fw_valve_pos">
+    <path d="M704 190 L722 206 L722 190 L704 206 Z"/>
+  </g>
+  <text class="tag" x="713" y="184">FRV</text>
+  <path class="flow-line" data-flow="feed_flow" d="M722 198 H856"/>
+  <g data-requires="economizer">
+  <rect class="vessel" x="760" y="185" width="60" height="26" rx="3"/>
+  <text class="vessel-label" x="790" y="201">ECON</text>
+  </g>
+  <rect class="vessel drum" x="856" y="184" width="72" height="28" rx="13"/>
+  <text class="vessel-label" x="892" y="201">DRUM</text>
+</g>

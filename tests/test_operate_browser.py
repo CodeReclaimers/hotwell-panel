@@ -66,6 +66,9 @@ def board(tmp_path):
         pg.wait_for_function("window.panel && window.panel.store.hello !== null",
                              timeout=15000)
         pg.evaluate("window.panel.conn.instructor('run')")
+        # The condensate / feed panel has the pump switches; the alarm and trip
+        # tests go to the panel they need.
+        pg.keyboard.press("2")
         pg.errors = errors
         yield pg, session
         browser.close()
@@ -140,6 +143,7 @@ def test_rejected_action_prints_its_reason_in_the_soe_log(board):
 
 def force_alarm(page):
     """Bias the drum-level sensor low enough to raise DRUM_LVL_LO in 2 s."""
+    page.keyboard.press("3")
     page.evaluate("""window.panel.conn.instructor('inject_event', {
         event: 'sensor_fault',
         params: {target: 'drum_level', kind: 'bias', bias: -0.25}})""")
@@ -218,6 +222,7 @@ def test_ringback_then_reset_returns_the_window_to_dark(board):
 
 def test_lamp_test_lights_every_window_while_held(board):
     page, _ = board
+    page.keyboard.press("1")
     lit_before = page.evaluate(
         "document.querySelectorAll('.ann-window-group.lit').length")
     page.hover('[data-element="button_ann_lamptest"] .push-face')
@@ -228,7 +233,7 @@ def test_lamp_test_lights_every_window_while_held(board):
     lit_after = page.evaluate(
         "document.querySelectorAll('.ann-window-group.lit').length")
     print(f"\n  lit windows: {lit_before} -> held {lit_held} -> {lit_after}")
-    assert lit_held == 19, "every protection-table window lights (§7)"
+    assert lit_held == 22, "every protection-table window lights (§7)"
     assert lit_after == lit_before
 
 
@@ -238,6 +243,7 @@ def test_lamp_test_lights_every_window_while_held(board):
 def test_manual_turbine_trip_needs_the_cover_lifted_then_kills_the_bus(board):
     """§12.6(e). The guard is not decoration: one click must not trip a plant."""
     page, session = board
+    page.keyboard.press("4")
     face = '[data-element="button_manual_turbine"] .push-face'
     assert "guarded" in page.get_attribute(face, "class")
     page.click(face)                                   # lifts the cover only

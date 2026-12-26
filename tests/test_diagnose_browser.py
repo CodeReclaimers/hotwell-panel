@@ -22,6 +22,7 @@ import uvicorn  # noqa: E402
 
 from hotwell_panel.server import DIST, create_app  # noqa: E402
 from hotwell_panel.session import SimSession  # noqa: E402
+from hotwell_panel.simconfig import DEFAULT_FIDELITY  # noqa: E402
 
 if not (DIST / "index.html").is_file():
     pytest.skip("client/dist not built (cd client && npm run build)",
@@ -76,11 +77,11 @@ def test_recorder_one_is_the_shrink_swell_set(board):
     page, _ = board
     page.wait_for_function(
         """() => document.querySelectorAll(
-             '[data-element="chart_recorder_1"] .pen-select')[0].options.length > 1""",
+             '[data-element="unit_recorder_1"] .pen-select')[0].options.length > 1""",
         timeout=20000)
     pens = page.evaluate(
         """() => [...document.querySelectorAll(
-             '[data-element="chart_recorder_1"] .pen-select')].map(n => n.value)""")
+             '[data-element="unit_recorder_1"] .pen-select')].map(n => n.value)""")
     print(f"\n  recorder 1 pens: {pens}")
     assert pens == ["drum_level", "feed_flow", "steam_flow"]
 
@@ -90,12 +91,12 @@ def test_traces_backfill_from_the_historian(board):
     page, session = board
     page.wait_for_function(
         """() => {const p = document.querySelector(
-              '[data-element="chart_recorder_1"] .chart-pen-1');
+              '[data-element="unit_recorder_1"] .chart-pen-1');
             return p && (p.getAttribute('d') || '').length > 200;}""",
         timeout=30000)
     info = page.evaluate("""() => ({
         d_len: document.querySelector(
-          '[data-element="chart_recorder_1"] .chart-pen-1')
+          '[data-element="unit_recorder_1"] .chart-pen-1')
           .getAttribute('d').length,
         recorders: window.panel.charts.count(),
         t: window.panel.store.frame.t})""")
@@ -124,11 +125,11 @@ def test_chart_query_reports_unknown_signals(board):
 
 def test_span_selector_changes_the_window(board):
     page, _ = board
-    page.click('[data-element="chart_recorder_1"] [data-span="30"] .span-face')
+    page.click('[data-element="unit_recorder_1"] [data-span="30"] .span-face')
     page.wait_for_timeout(600)
     axis = page.evaluate(
         """() => [...document.querySelectorAll(
-             '[data-element="chart_recorder_1"] .chart-axis-text')]
+             '[data-element="unit_recorder_1"] .chart-axis-text')]
              .map(n => n.textContent)""")
     print(f"\n  30-minute axis labels: {axis}")
     assert len(axis) == 3
@@ -152,13 +153,24 @@ def test_instructor_drawer_opens_and_shows_the_audit(board):
     assert "seed 42" in seed
 
 
+def insert(page, event, **params):
+    """Fill in the instructor's event form and press INSERT."""
+    page.select_option("#ins-event", event)
+    for name, value in params.items():
+        box = page.locator(f"#ins-p-{name}")
+        if box.evaluate("e => e.tagName") == "SELECT":
+            box.select_option(value)
+        else:
+            box.fill(str(value))
+    page.click("#ins-insert")
+
+
 def test_load_step_button_sends_a_mw_delta_converted_to_watts(board):
     """§9 offers a MW delta; hotwell's set_load takes absolute watts."""
     page, session = board
     page.click(".ins-toggle")
     before = session.sim.plant.loads.nonvital.p0
-    page.fill("#ins-load-delta", "6")
-    page.click("#ins-load-btn")
+    insert(page, "set_load", target="nonvital", delta_mw=6)
     page.wait_for_function(
         f"() => window.panel.store.frame.loops.loads_mw.nonvital > "
         f"{before / 1e6 + 5.5}", timeout=10000)
@@ -174,32 +186,26 @@ def test_load_step_button_sends_a_mw_delta_converted_to_watts(board):
 def test_casualty_buttons_reach_the_simulator(board):
     page, session = board
     page.click(".ins-toggle")
-    page.select_option("#ins-trip-pump", "cp1")
-    page.click("#ins-trip-btn")
+    insert(page, "trip_pump", target="cp1")
     page.wait_for_function(
         "() => window.panel.store.frame.indications.cp1_tripped === true",
         timeout=10000)
     assert session.sim.disc.pump_modes["cp1"] == "tripped"
 
-    page.select_option("#ins-inhibit-pump", "cp2")
-    page.click("#ins-inhibit-btn")
+    insert(page, "inhibit_start", target="cp2")
     page.wait_for_timeout(400)
     assert "cp2" in session.sim.disc.start_inhibited
 
-    page.fill("#ins-air", "0.05")
-    page.click("#ins-air-btn")
+    insert(page, "set_air_ingress", value=1500)
     page.wait_for_timeout(400)
     print(f"\n  air ingress now {session.sim.disc.air_ingress}")
-    assert session.sim.disc.air_ingress == pytest.approx(0.05)
+    assert session.sim.disc.air_ingress == pytest.approx(1500.0)
 
 
 def test_sensor_fault_form_injects_a_bias(board):
     page, session = board
     page.click(".ins-toggle")
-    page.select_option("#ins-fault-instr", "drum_pressure")
-    page.select_option("#ins-fault-kind", "bias")
-    page.fill("#ins-fault-bias", "-200000")
-    page.click("#ins-fault-btn")
+    insert(page, "sensor_fault", target="drum_pressure", kind="bias", bias=-200000)
     page.wait_for_timeout(600)
     fault = session.sim.sensors.faults.get("drum_pressure")
     print(f"\n  injected fault: {fault}")
@@ -243,13 +249,14 @@ def test_fidelity_selector_reloads_with_the_two_state_drum(board):
     page.click(".ins-toggle")
     assert session.fidelity["drum_model"] == "astrom_bell"
     page.select_option("#ins-drum", "two_state")
-    page.select_option("#ins-element", "1")
+    page.select_option("#ins-element", label="single-element (degraded)")
     page.click("#ins-load")
     page.wait_for_function(
         "() => window.panel.store.hello.fidelity.drum_model === 'two_state'",
         timeout=15000)
     print(f"\n  reloaded with {session.fidelity}")
-    assert session.fidelity == {"drum_model": "two_state", "three_element": False}
+    assert session.fidelity == {**DEFAULT_FIDELITY, "drum_model": "two_state",
+                                "three_element": False}
     assert session.sim.cfg["drum"]["model"] == "two_state"
     assert page.text_content("#fidelity") == "TWO_STATE / 1E"
 
@@ -259,11 +266,11 @@ def test_pen_assignment_is_a_dropdown_over_every_instrument(board):
     page, _ = board
     page.wait_for_function(
         """() => document.querySelectorAll(
-             '[data-element="chart_recorder_1"] .pen-select')[0].options.length > 5""",
+             '[data-element="unit_recorder_1"] .pen-select')[0].options.length > 5""",
         timeout=20000)
     info = page.evaluate("""() => {
         const s = document.querySelectorAll(
-          '[data-element="chart_recorder_1"] .pen-select');
+          '[data-element="unit_recorder_1"] .pen-select');
         return {count: s.length, options: s[0].options.length,
                 selected: [...s].map(x => x.value)};
     }""")
@@ -274,12 +281,12 @@ def test_pen_assignment_is_a_dropdown_over_every_instrument(board):
 
     # Reassigning a pen refetches its history rather than starting blank.
     page.select_option(
-        '[data-element="chart_recorder_1"] .pen-select >> nth=2', "da_level")
+        '[data-element="unit_recorder_1"] .pen-select >> nth=2', "da_level")
     page.wait_for_timeout(1500)
     after = page.evaluate("""() => document.querySelectorAll(
-        '[data-element="chart_recorder_1"] .pen-select')[2].value""")
+        '[data-element="unit_recorder_1"] .pen-select')[2].value""")
     d = page.evaluate("""() => document.querySelector(
-        '[data-element="chart_recorder_1"] .chart-pen-3').getAttribute('d')""")
+        '[data-element="unit_recorder_1"] .chart-pen-3').getAttribute('d')""")
     print(f"  pen 3 -> {after}, trace {len(d or '')} chars")
     assert after == "da_level"
     assert d and len(d) > 20, "reassigned pen must backfill, not start empty"

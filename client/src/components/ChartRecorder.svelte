@@ -1,3 +1,9 @@
+<script module lang="ts">
+  // Pens and spans the operator chose, by recorder: they outlive a panel switch.
+  const assigned = new Map<string, string[]>();
+  const spans = new Map<string, number>();
+</script>
+
 <script lang="ts">
   /**
    * Strip-chart recorder styled as a paper recorder (§8.1). Three pens,
@@ -40,14 +46,15 @@
   // stateful containers seeded from the manifest; the component remounts per
   // hello, so the props never change under a live instance.
   // svelte-ignore state_referenced_locally
-  const pens: PenData[] = (element.options.pens ?? []).slice(0, 3)
+  const pens: PenData[] = (assigned.get(element.id) ?? element.options.pens ?? []).slice(0, 3)
+    .filter((name) => name in store.units)
     .map((name) => ({ name, t: [], v: [] }));
 
   let penNames = $state<string[]>(pens.map((p) => p.name));
   let penDs = $state<string[]>(pens.map(() => ''));
   let axisSpan = $state<[number, number] | null>(null);
   // svelte-ignore state_referenced_locally
-  let span = $state(((element.options.span_min as number | undefined) ?? 10) * 60);
+  let span = $state(spans.get(element.id) ?? (element.options.span_min ?? 10) * 60);
   const requests = new Map<string, string[]>();
   let backfilled = false;
 
@@ -73,6 +80,13 @@
     pens[index].t = [];
     pens[index].v = [];
     penNames[index] = name;
+    assigned.set(element.id, [...penNames]);
+    backfill();
+  }
+
+  function setSpan(minutes: number): void {
+    span = minutes * 60;
+    spans.set(element.id, span);
     backfill();
   }
 
@@ -152,8 +166,9 @@
   });
 
   function fmtAxis(t: number): string {
-    const m = Math.floor(Math.max(0, t) / 60);
-    return `${m}:${String(Math.floor(Math.max(0, t) - m * 60)).padStart(2, '0')}`;
+    if (t < 0) return ''; // before the run began
+    const m = Math.floor(t / 60);
+    return `${m}:${String(Math.floor(t - m * 60)).padStart(2, '0')}`;
   }
 </script>
 
@@ -183,10 +198,10 @@
 
   <!-- Pen legend + assignment dropdown down the left margin (§8.1). -->
   {#each pens as _, i (i)}
-    <line x1={element.x + 6} y1={plotY + 11 + i * 15}
-          x2={element.x + 16} y2={plotY + 11 + i * 15}
+    <line x1={element.x + 6} y1={plotY + 12 + i * 19}
+          x2={element.x + 16} y2={plotY + 12 + i * 19}
           class={`chart-pen ${PEN_CLASSES[i]}`} />
-    <foreignObject x={element.x + 18} y={plotY + 4 + i * 15} width="120" height="14">
+    <foreignObject x={element.x + 18} y={plotY + 3 + i * 19} width="120" height="18">
       <select class="pen-select" value={penNames[i]}
               onchange={(e) => assignPen(i, e.currentTarget.value)}>
         {#each names as n (n)}
@@ -198,19 +213,18 @@
 
   <!-- Span selector along the bottom margin. -->
   {#each SPANS as mins, i (mins)}
-    <g class="span-btn" data-span={String(mins)} role="button" tabindex="0"
+    <g class="span-btn" class:selected={span === mins * 60} data-span={String(mins)} role="button" tabindex="0"
        aria-label={`${mins} minute span`}
-       onclick={() => { span = mins * 60; backfill(); }}
+       onclick={() => setSpan(mins)}
        onkeydown={(ev) => {
          if (ev.key === 'Enter' || ev.key === ' ') {
-           span = mins * 60;
-           backfill();
+           setSpan(mins);
            ev.preventDefault();
          }
        }}>
-      <rect x={element.x + element.w - 100 + i * 32} y={element.y + element.h - 14}
+      <rect x={element.x + element.w - 140 + i * 32} y={element.y + element.h - 14}
             width="28" height="12" rx="2" class="span-face" />
-      <text x={element.x + element.w - 100 + i * 32 + 14} y={element.y + element.h - 5}
+      <text x={element.x + element.w - 140 + i * 32 + 14} y={element.y + element.h - 5}
             class="span-text">{mins}M</text>
     </g>
   {/each}

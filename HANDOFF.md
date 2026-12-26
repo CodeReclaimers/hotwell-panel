@@ -1,23 +1,76 @@
 # HANDOFF — hotwell-panel phase 2
 
-## Status summary
+## Multi-panel board on hotwell 0.5.0 (2026-12-26)
+
+Built against **`hotwell` 0.5.0** (tag commit `7001a68`). The panel uses it as an
+installed dependency and never edits it. Protocol version 2. How the panels work
+for an operator is in README "Panels"; this section is why.
+
+**What was added for 0.5.0** (the panel was at 0.3.0): 28 instruments and 22 windows
+on the base plant, 33 and 25 with solar field and battery; makeup and spill valves
+with the hotwell level loop; optional economizer, solar field, battery with their
+controls; gauge glasses (`read_local`); instrument and load noise; clouds, daily
+load, time of day; every scenario event hotwell can load; the procedures, carried
+out by hotwell's background operator; the end of a run at the model's limits.
+
+**Decisions**
+
+- **A manifest of panels, one mounted at a time.** Validation is on all three plant
+  variants: every instrument, action and gauge glass is placed somewhere, and every
+  alarm window and window-less trip belongs to exactly one operating panel. So an
+  alarm can always light a tab, and there is one place it is answered. Rejected:
+  hiding parts of one large board (the instruments would not fit legibly), and one
+  page per panel (a switch would drop the connection and the recorder pens).
+- **ACKNOWLEDGE and RESET are scoped to the panel in view; SILENCE is not.** An
+  unacknowledged alarm on another panel keeps flashing its tab. Rejected: a global
+  acknowledge, which defeats the tab lamps.
+- **A pump overload trip has no window**, so its panel's tab lights from the trip
+  event and stays until acknowledged there.
+- **Forms come from the server.** The casualty and procedure forms are described in
+  `hello` and checked by hotwell's own `load_scenario`. A new hotwell fault type
+  fails `test_session_features.py` until it is described.
+- **`sessionlog.py` was kept, not replaced by `hotwell.recorder`.** Ours records who
+  did each thing, rejected actions, gauge-glass readings and mid-run exports.
+  hotwell's recorder also does not reproduce drift faults (see below).
+- **Local scenarios may name their plant** in a `panel:` block, which hotwell ignores.
+- **`level_reads: froth` is a plant option.** Since 0.4.0 the drum transmitters read
+  the water alone, which hides the swell that §12.7(d) is about. Three seconds after
+  the load step the level is up 17 mm on froth and 3 mm on water alone
+  (`pytest -s tests/test_casualty_sequence.py`). The default is hotwell's.
+
+**Bugs found on the way**
+
+- *Drift faults did not replay.* Times were stamped half a tick early, and a drift
+  counts from its event time. Stamps are exact now, which 0.5.0's `sim.t = tick*dt`
+  makes safe. Every kind of instrument fault has a replay test.
+- *The status bar was hidden* under the collapsed drawer, also in the old client.
+- *Changing the start hour of a daily-load scenario* was refused: the starting load
+  has to come from the curve at the new hour.
+
+**`local:solar_evening`** (`scripts/run_headless.py`): with nobody acting the battery
+reaches low charge at 10828 s and the plant is dead at 12592 s. With NOP-05 at the
+start to 54 MW it completes without an alarm, 20 % charge left; to 58 MW, 50 %. To
+50 MW the battery runs out near the end and frequency settles at 59.2 Hz.
+
+**Open**
+
+- The §12.7 checklist below still needs a person, now including the tabs: is the
+  flash noticeable while concentrating on another panel?
+- The horn sounds in every browser window; SILENCE is per window.
+- Session files from earlier hotwell versions do not replay to their recorded hashes.
+
+![Unit overview](docs/img/v05_unit.png)
+![Condensate / feed](docs/img/v05_feed.png)
+![Turbine-generator](docs/img/v05_turbine.png)
+![Solar / battery](docs/img/v05_solar.png)
+![Procedure book](docs/img/v05_procedures.png)
+
+## Status summary (history up to 2026-11)
 
 **P0–P3 code complete, client migrated to Svelte 5 (2026-08-29); the §12.7
-human-playable gate is NOT signed off** — it requires a person at a browser and
-cannot be self-certified. See "§12.7 checklist" below for exactly what is
-automated and what is still open.
-
-Built against **`hotwell` 0.3.0** (station-service pump loads, `../hotwell`
-commit `9464eb2`; previously 0.2.0 `c88af5d`). The panel consumes it as an
-installed dependency and never edits it — 0.3.0 was executed as its own task
-in the core repo at Alan's direction (2026-08-29) after panel play showed
-pump starts not moving the MW meter. Panel-side effect: the two-state
-casualty-table pins were re-measured (every event within 0.3 s, sequence and
-first-out unchanged); display anchors and the §5.1 table are untouched by
-design. FP-2 start now reads ~+0.3 MW on the GEN OUTPUT meter; a condensate
-pump start is +0.02 MW — real but below the meter's 0.1 MW resolution (the
-ammeter is the visible cue). 0.2.0 session logs no longer replay to their
-recorded hashes (physics change).
+human-playable gate is NOT signed off**: it requires a person at a browser and
+cannot be self-certified. Counts in this table are of the single board of the time,
+on hotwell 0.3.0.
 
 | Milestone | State | Evidence |
 |---|---|---|
@@ -29,7 +82,7 @@ recorded hashes (physics change).
 | Svelte migration (updated §1) | complete | same browser suite green against the Svelte client; §12.5 client gate clean |
 | P4 — polish | **not started** (explicit go-ahead only, §13) | — |
 
-Suite: **95 passed**, ruff clean, `svelte-check` 0/0, vitest 29 passed. The 16
+Suite now: **175 passed**, ruff clean, `svelte-check` 0/0, vitest 38 passed. The
 Chromium tests run against the **built** client served by `server.py` and skip
 cleanly when playwright or `client/dist` is absent.
 
@@ -79,10 +132,10 @@ and per-phase verification: `.plan-checkpoint.md` and `progress-20260829.md`.
 | P2, mid-casualty | `docs/img/p2_casualty.png` |
 | P3, recorders + instructor drawer | `docs/img/p3_board.png` |
 | Svelte client, mid-casualty | `docs/img/m2_svelte_board.png` |
-| Current board (lamp sense flipped, 2026-08-30) | `docs/img/board_current.png` |
+| Last single board (lamp sense flipped, 2026-08-30) | `docs/img/board_current.png` |
 
 **Mimic-completeness gate (added 2026-08-30):** `tests/test_mimic.py`
-validates `client/src/board.svg` against the installed hotwell — the
+validates `client/src/mimics/*.svg` (then one `board.svg`) against the installed hotwell — the
 required-symbol set is derived from the plant config (a new pump class,
 `cv_*` valve, or actuator fails until drawn or explicitly waived with a
 reason), `data-*` hooks must name live contract keys, and every
@@ -127,15 +180,15 @@ gate is to be performed on the Svelte client now that the port is complete.
 - [ ] **(c) OPEN** — *practise recognising the cascade with the horn on.* The
   state machine is automated end to end (fast flash + horn → SILENCE leaves it
   flashing → ACK takes it steady and the **core** records `acknowledged` →
-  ringback slow-flash → RESET to dark; LAMP TEST lights all 19). **Hearing it,
+  ringback slow-flash → RESET to dark; LAMP TEST lights every window). **Hearing it,
   and whether the horn is actually useful rather than maddening, is untested.**
   Repro: run the casualty, click anywhere once to arm audio, and let it build.
 - [ ] **(d) OPEN, data half automated** — shrink/swell leads flow changes on
-  recorder 1. The phenomenon is in the data the recorder plots: **+23.0 mm swell
-  peaking at +8.1 s** after the load step while steam flow goes 76.9 → 84.9 kg/s,
-  then away to −54 mm (`test_recorder_one_data_contains_the_shrink_swell`).
-  Whether it is *legible on the paper at 648×216 px* is a visual judgement.
-  Repro: load `builtin:load_step`, run at 5×, watch recorder 1 around t = 300 s.
+  recorder 1. The data shows it with the plant option "level reads: froth": +17 mm
+  three seconds after the load step, +39 mm at the peak
+  (`test_swell_shows_on_the_recorder_when_the_transmitters_read_froth`). Whether it
+  is *legible on the paper* is a visual judgement. Repro: load `builtin:load_step`
+  with froth, run at 5×, watch the boiler panel's recorder 1 around t = 300 s.
 - [x] **(e) automated** — manual turbine trip drops the bus dead: cover must be
   lifted first (asserted that lifting alone does not trip), then the breaker
   opens and every pump drops.
@@ -158,26 +211,23 @@ Recorded rather than resolved unilaterally (§14 ask-vs-decide).
    `two_state` + single-element, phase 1's default. Both cannot describe one run.
    Delivered both, and the default is left as §1 specifies:
 
-   (Re-measured 2026-08-29 under hotwell 0.3.0 station-service loads — every
-   entry moved ≤ 0.7 s, ordering unchanged. Source: `pytest
-   tests/test_casualty_sequence.py -s`.)
+   Seconds after the CP-1 trip, hotwell 0.5.0, from `pytest
+   tests/test_casualty_sequence.py -s`:
 
    | | two_state + 1E | AB + 3E (panel default) |
    |---|---|---|
-   | DRUM_P_HI | +19.60 s | — (AB storage damps it) |
-   | DA_LO | +23.15 | +21.95 |
-   | HOTWELL_HI | +57.25 | +57.20 |
-   | FP1_SUCTION trip | +92.80 | +77.90 |
-   | SAFETY_VALVE | +98.00 | +99.05 |
-   | DRUM_LVL_**HI** | — | +89.10 |
-   | DRUM_LVL_**HIHI** → turbine trip | — | +100.50 |
-   | DRUM_LVL_LO | +112.50 | +202.45 |
-   | DRUM_LVL_LOLO → MFT, plant dead | +127.30 | +222.90 |
+   | DRUM_P_HI | +19.30 | +91.35 |
+   | DA_LO | +23.15 | +22.05 |
+   | FP1_SUCTION trip | +92.95 | +79.40 |
+   | HOTWELL_HI | +94.60 | +94.60 |
+   | SAFETY_VALVE | +97.55 | +99.85 |
+   | DRUM_LVL_LO | +112.20 | +106.55 |
+   | DRUM_LVL_LOLO → MFT, plant dead | +127.15 | +117.80 |
 
-   The two_state column reproduces the handoff table to within its own rounding.
-   The AB column is not a bug: losing feed reduces in-drum condensation, so level
-   **rises** first (D18) and the plant trips on high-high level long before
-   low-low. Arguably the better training scenario, but it is a different one.
+   Both columns equal hotwell's own handoff table. The high-high level turbine trip
+   that the AB column had on 0.3.0 is gone. Part of that is the transmitters reading
+   water alone: with froth the HIGH alarm returns (+100.35 s), but not HIGH HIGH. The
+   rest is other core changes since 0.3.0, not separated here.
    **Which is the §12.7(a) acceptance target is Alan's call.**
 
 2. **§5.1's 611 klb/hr steam anchor is unreachable on the panel.** `steam_flow`
@@ -196,7 +246,7 @@ Recorded rather than resolved unilaterally (§14 ask-vs-decide).
    each frame. Panel-layer enrichment; no core change.
 
 5. **§9's `set_load` is a MW delta; the core's event takes absolute watts.**
-   Converted server-side in `SimSession._resolve_set_load`. The session log
+   Converted server-side in `injection.resolve`. The session log
    stores the **resolved absolute** value, so replay does not depend on what the
    block happened to be at the time.
 
@@ -207,11 +257,8 @@ Recorded rather than resolved unilaterally (§14 ask-vs-decide).
   scenario events before submitted actions, so a tick carrying both can reorder
   under a naive merge; because `load_scenario` sorts stably, replaying the log
   in log order reproduces live order exactly, including within a tick.
-- **Event times are stamped a half tick early.** Sim time is an accumulated
-  float whose drift reaches **−1.089e−9 s at 36000 ticks** (t = 1800 s, the
-  canonical `max_t`) — already past the core's 1e-9 event tolerance. Exact
-  stamps would fire a late-session action one step late and silently break the
-  hash. Half a tick gives 0.025 s of margin either way.
+- **Event times are stamped exactly.** Up to hotwell 0.4.1 they were half a tick
+  early, because sim time was an accumulated sum; see "Bugs found" above.
 - **Alarm edges are synthesised by diffing observations.** The core emits a
   `FiredAction` only for non-`alarm` actions and reports a clear as a
   *disappearance*, so most of the cascade would otherwise be invisible.
@@ -244,17 +291,16 @@ Recorded rather than resolved unilaterally (§14 ask-vs-decide).
   the same diff the SOE log gets, not raw frames.
 - The session log reduces any episode to a scenario file, so an agent run and a
   human run are directly comparable artefacts — that was the point of §3.4.
-- **The fidelity switch changes the casualty qualitatively** (see conflict 1). An
-  advisor trained or prompted on the two_state cascade will give wrong advice on
-  the AB default. `frame.loops.three_element` and `status.fidelity` say which.
+- **The plant settings change the casualty** (see conflict 1). `status.fidelity`
+  says which plant is running.
 
 ## Latency / frame budget
 
 - 20 Hz wall loop, drift-corrected on absolute deadlines. `missed_deadlines`
-  stayed at 0 through all browser tests including 5× speed.
-- Frames measured 2.5–3.5 KB of JSON; the browser reports a steady 20–21 FPS.
-- Steady-state sim cost is well inside budget: the core does 1 h of sim in
-  ~21 s wall, i.e. ~170× real time, so 5× speed uses ~3% of the loop.
+  was 0 in the old browser tests up to 5× speed, and in one 900 s run at 60×
+  with everything fitted and one browser open (2026-12-26, not a committed test).
+- A panel switch paints in about 33 ms from the key press
+  (`pytest -s tests/test_panels_browser.py -k quick`).
 
 ## Known rough edges
 
@@ -272,8 +318,15 @@ Not done — §1 forbids editing the core beyond the §11 precursor.
    injected events into `sim.scenario.events` at `sim._event_idx`, reading a
    private attribute, so that event semantics are never reimplemented in the
    panel. A public method would remove the only private-API dependency.
+   Still wanted in 0.5.0, and useful to every live front end.
 2. **Loop state in `Observation`.** `indications` has no loop modes; see gap 4.
 3. **Alarm transitions as first-class events.** Every consumer will otherwise
    re-implement the observation diff in `events.py`.
 4. **A `CP_SUCTION` protection entry.** Already noted as a 0.1.0 rough edge; a
    hotwell-draining casualty has nothing to trip on.
+5. **`hotwell.recorder` and drift faults.** `ActionRecorder` stamps half a step early,
+   and a `drift` sensor fault counts from its event time, so the recorded file does
+   not reproduce the run (checked on 0.5.0: hashes differ). Exact stamps fix it now
+   that `sim.t` is `tick * dt`.
+6. **Forms for events.** The parameters of each scenario event are only in the
+   `load_scenario` code. A table like `ACTION_SCHEMA` would replace `injection.describe`.

@@ -16,14 +16,15 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from hotwell import __version__ as HOTWELL_VERSION
-from hotwell.actions import ACTION_SCHEMA
-from hotwell.sensors import OBSERVATION_SPEC
 
-from hotwell_panel.protocol import PROTOCOL_VERSION, ProtocolError, parse_client
+from hotwell_panel.contracts import PLANTS, contract
+from hotwell_panel.protocol import PROTOCOL_VERSION, SPEEDS, ProtocolError, parse_client
 from hotwell_panel.server import create_app
 from hotwell_panel.session import LOADED, PAUSED, RUNNING, SimSession, tick_of
+from hotwell_panel.simconfig import DEFAULT_FIDELITY
 
 SCEN = "builtin:cp1_trip_unrecovered"
+BASE = contract()
 
 
 @pytest.fixture
@@ -55,15 +56,15 @@ def test_hello_contents(client):
     assert h["protocol_version"] == PROTOCOL_VERSION
     assert h["hotwell_version"] == HOTWELL_VERSION
     assert h["scenario"]["name"] == "cp1_trip_unrecovered"
-    assert h["fidelity"] == {"drum_model": "astrom_bell", "three_element": True}
-    assert len(h["obs_spec"]) == len(OBSERVATION_SPEC) == 22
-    assert len(h["action_schema"]) == len(ACTION_SCHEMA)
+    assert h["fidelity"] == DEFAULT_FIDELITY
+    assert len(h["obs_spec"]) == len(BASE.instruments) == 28
+    assert len(h["action_schema"]) == len(BASE.actions)
     assert {"trips.manual_mft", "trips.manual_turbine"} <= \
         {a["key"] for a in h["action_schema"]}, "0.2.0 manual trips missing"
-    assert len(h["annunciator"]) == 19
+    assert len(h["annunciator"]) == 22
     assert h["annunciator"][0]["legend"] == ["DRUM LEVEL", "LOW"]
     # every sensed instrument has a display descriptor
-    missing = {s.name for s in OBSERVATION_SPEC} - set(h["display_units"])
+    missing = {s.name for s in BASE.instruments} - set(h["display_units"])
     assert not missing, f"no display units for {missing}"
     assert h["display_units"]["frequency"]["lo"] == 50
     assert h["display_units"]["frequency"]["hi"] == 70   # must span 66 Hz
@@ -74,13 +75,82 @@ def test_hello_contents(client):
           f"digest {h['obs_spec_digest']}")
 
 
+@pytest.mark.parametrize("options", PLANTS, ids=lambda o: "+".join(sorted(o)) or "base")
+def test_hello_describes_the_loaded_plant(client, options):
+    """Instruments, actions, windows, faces, panels, events, procedures: all of
+    the plant that was loaded, none of another."""
+    c, _ = client
+    with c.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "instructor", "command": "load_scenario", "params": {
+            "ref": "builtin:load_step", "fidelity": dict.fromkeys(options, True)}})
+        h = recv_until(ws, "hello")
+        f = recv_until(ws, "frame")
+    want = contract(options)
+    names = {s["name"] for s in h["obs_spec"]}
+    assert names == want.instrument_names == set(f["values"])
+    assert {a["key"] for a in h["action_schema"]} == want.action_keys
+    assert [w["id"] for w in h["annunciator"]] == [w.id for w in want.table.conditions]
+    assert set(h["display_units"]) == set(h["gauge_faces"]) == names | {"shaft_rpm"}
+    events = {i["event"] for i in h["injectables"]}
+    procedures = {p["id"] for p in h["procedures"]}
+    panels = [p["id"] for p in h["manifest"]["panels"]]
+    print(f"\n  {len(names)} instruments, {len(h['annunciator'])} windows, "
+          f"{len(events)} events, {sorted(procedures)}, panels {panels}")
+    assert ("cloud" in events) == ("solar" in options) == ("solar" in panels)
+    assert ("trip_battery" in events) == ("battery" in options) == ("NOP-05" in procedures)
+
+
+def test_a_refused_load_leaves_the_plant_running(client):
+    c, session = client
+    before = session.sim
+    with c.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        for fidelity, why in (({"battery": True}, "needs the solar field"),
+                              ({"clouds": 7}, "between"), ({"colour": 1}, "unknown plant")):
+            ws.send_json({"type": "instructor", "command": "load_scenario",
+                          "params": {"ref": "builtin:load_step", "fidelity": fidelity}})
+            reason = recv_until(ws, "error")["reason"]
+            print(f"  {fidelity} -> {reason}")
+            assert why in reason
+    assert session.sim is before
+
+
+def test_a_late_browser_gets_the_record_so_far(client):
+    """A second operator's window opened after the trip must still show it."""
+    c, session = client
+    session.run()
+    session.inject_event("trip_pump", {"target": "cp1", "reason": "overload"})
+    with c.websocket_connect("/ws") as ws:
+        recv_until(ws, "event")
+        with c.websocket_connect("/ws") as late:
+            events = late.receive_json()["recent_events"]
+    print(f"\n  {[e['text'] for e in events]}")
+    assert events[0]["kind"] == "first_out" and events[0]["id"] == "CP1_TRIP:overload"
+    assert events[0]["first_out"] is True
+
+
+def test_gauge_glass_reading_reaches_every_browser(client):
+    c, session = client
+    with c.websocket_connect("/ws") as ws, c.websocket_connect("/ws") as other:
+        ws.receive_json(), other.receive_json()
+        ws.send_json({"type": "read_local", "name": "drum_glass"})
+        got = [recv_until(w, "event") for w in (ws, other)]
+        ws.send_json({"type": "read_local", "name": "window"})
+        assert "no gauge glass" in recv_until(ws, "error")["reason"]
+    print(f"\n  {got[0]['text']!r}")
+    assert got[0] == got[1] and got[0]["kind"] == "local"
+    assert abs(got[0]["detail"]["value"]) < 0.05, "the level is normal at the start"
+    assert session.log.local_readings[0]["name"] == "drum_glass"
+
+
 def test_hello_is_followed_by_a_frame(client):
     c, _ = client
     with c.websocket_connect("/ws") as ws:
         ws.receive_json()
         f = ws.receive_json()
     assert f["type"] == "frame"
-    assert set(f["values"]) == {s.name for s in OBSERVATION_SPEC}
+    assert set(f["values"]) == {s.name for s in BASE.instruments}
     assert f["values"]["drum_pressure"] == pytest.approx(8.0e6, rel=1e-3)
     assert "mass_drift_frac" in f["audit"]
 
@@ -88,7 +158,7 @@ def test_hello_is_followed_by_a_frame(client):
 # ------------------------------------------------------------ frame cadence
 
 
-@pytest.mark.parametrize("speed", [1, 2, 5])
+@pytest.mark.parametrize("speed", SPEEDS)
 def test_frame_ticks_advance_by_exactly_speed(client, speed):
     """§12.1 cadence: one frame per wall tick, `speed` sim steps apart."""
     c, session = client
@@ -306,7 +376,10 @@ def test_parse_client_rejects_malformed_messages():
         ({"type": "instructor", "command": "nope"}, "unknown command"),
         ({"type": "instructor", "command": "speed", "params": {"speed": 3}}, "speed"),
         ({"type": "instructor", "command": "inject_event",
-          "params": {"event": "mft"}}, "not injectable"),
+          "params": {"event": 5}}, "must be a string"),
+        ({"type": "instructor", "command": "procedure_start",
+          "params": {"id": "NOP-01", "params": 3}}, "must be an object"),
+        ({"type": "read_local", "name": ["drum_glass"]}, "no gauge glass"),
         ({"type": "chart_query", "signals": []}, "non-empty list"),
         ("nope", "must be an object"),
     ]:

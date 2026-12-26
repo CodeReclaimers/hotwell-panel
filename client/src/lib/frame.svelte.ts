@@ -14,11 +14,9 @@
  */
 
 import type {
-  AnnunciatorWindowSpec,
   DisplayDescriptor,
   FrameMsg,
   HelloMsg,
-  ManifestElement,
   SessionExportedMsg,
 } from '../types';
 
@@ -31,23 +29,17 @@ export class PanelStore {
   fatal = $state<string | null>(null);
   /** Last `session_exported` echo, shown on the instructor station (§9). */
   sessionExported = $state.raw<SessionExportedMsg | null>(null);
+  /** The server's last refusal, shown in the status bar until the next hello. */
+  refusal = $state('');
   /** Frames received since the FPS readout last sampled; plain counter. */
   framesReceived = 0;
 
   readonly units: Record<string, DisplayDescriptor> = $derived(
     this.hello?.display_units ?? {});
 
-  /** alarm id -> window spec */
-  readonly windows: Record<string, AnnunciatorWindowSpec> = $derived(
-    Object.fromEntries((this.hello?.annunciator ?? []).map((w) => [w.id, w])));
-
-  /** manifest id -> element */
-  readonly elements: Record<string, ManifestElement> = $derived(
-    Object.fromEntries(
-      (this.hello?.manifest?.elements ?? []).map((e) => [e.id, e])));
-
   setHello(hello: HelloMsg): void {
     this.hello = hello;
+    this.refusal = '';
   }
 
   setFrame(frame: FrameMsg): void {

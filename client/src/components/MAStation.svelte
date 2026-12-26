@@ -114,10 +114,10 @@
           class="station-legend droop">5% DROOP</text>
   {:else}
     <StationButton x={bx} y={element.y + 58} w={54} h={20} text="AUTO"
-                   cls="mode" lit={store.frame !== null && !manual}
+                   cls="mode" repeat={false} lit={store.frame !== null && !manual}
                    onpress={() => o.mode_action && conn.action({ [o.mode_action]: 'auto' })} />
     <StationButton x={bx + 60} y={element.y + 58} w={54} h={20} text="MAN"
-                   cls="mode" lit={manual}
+                   cls="mode" repeat={false} lit={manual}
                    onpress={() => o.mode_action && conn.action({ [o.mode_action]: 'manual' })} />
     <StationButton x={bx} y={element.y + 84} w={54} h={20} text="RAISE"
                    cls="slew" onpress={() => stepManual(+1)} />

@@ -1,0 +1,48 @@
+<!--
+  Boiler: feed regulating valve (FRV), economizer when fitted, drum with its
+  downcomer, furnace and riser, safety valve, throttle (THR), turbine.
+  Band y = 168..336.
+  Hooks, all driven by Mimic.svelte: data-flow (instrument: marching dashes while
+  it is nonzero), data-pump, data-valve (position instrument: green open, red shut),
+  data-indication, data-requires (hidden unless the plant has that equipment).
+-->
+<g class="mimic large">
+  <rect class="vessel" x="24" y="187" width="80" height="26" rx="3"/>
+  <text class="vessel-label" x="64" y="203">FEED PUMPS</text>
+  <path class="flow-line" data-flow="feed_flow" d="M104 200 H176"/>
+  <g class="valve" data-valve="fw_valve_pos">
+    <path d="M176 192 L194 208 L194 192 L176 208 Z"/>
+  </g>
+  <text class="tag" x="185" y="186">FRV</text>
+  <path class="flow-line" data-flow="feed_flow" d="M194 200 H360"/>
+  <g data-requires="economizer">
+  <rect class="vessel" x="236" y="187" width="72" height="26" rx="3"/>
+  <text class="vessel-label" x="272" y="203">ECON</text>
+  </g>
+  <rect class="vessel drum" x="360" y="184" width="160" height="32" rx="16"/>
+  <text class="vessel-label" x="440" y="203">DRUM</text>
+  <path class="pipe" d="M432 184 V178"/>
+  <path class="sv-stack" data-indication="safety_valve_open" d="M424 178 H440 L432 166 Z"/>
+  <text class="tag" x="480" y="176">SAFETY VALVE</text>
+  <path class="pipe" d="M384 216 V304 H412"/>
+  <text class="tag" x="352" y="264">DOWNCOMER</text>
+  <path class="pipe" d="M456 216 V256"/>
+  <text class="tag" x="480" y="240">RISER</text>
+  <rect class="vessel" x="412" y="256" width="88" height="64" rx="3"/>
+  <text class="vessel-label" x="456" y="291">FURNACE</text>
+  <path class="pipe" d="M500 288 H616"/>
+  <g class="valve" data-valve="firing_rate">
+    <path d="M551 280 L569 296 L569 280 L551 296 Z"/>
+  </g>
+  <text class="tag" x="560" y="274">FIRING</text>
+  <rect class="vessel" x="616" y="276" width="56" height="24" rx="3"/>
+  <text class="vessel-label" x="644" y="291">FUEL</text>
+  <path class="flow-line" data-flow="steam_flow" d="M520 200 H640"/>
+  <g class="valve" data-valve="throttle_pos">
+    <path d="M640 192 L658 208 L658 192 L640 208 Z"/>
+  </g>
+  <text class="tag" x="649" y="186">THR</text>
+  <path class="flow-line" data-flow="steam_flow" d="M658 200 H752"/>
+  <path class="machine" d="M752 188 L816 178 L816 222 L752 212 Z"/>
+  <text class="tag" x="784" y="203">TURB</text>
+</g>

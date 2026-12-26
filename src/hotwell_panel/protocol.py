@@ -2,7 +2,7 @@
 
 One JSON text message per envelope, always carrying a ``type`` field. Server ->
 client: ``hello``, ``frame``, ``event``, ``action_result``, ``chart_data``.
-Client -> server: ``action``, ``instructor``, ``chart_query``.
+Client -> server: ``action``, ``instructor``, ``chart_query``, ``read_local``.
 
 Values on the wire are **SI**, exactly as `hotwell` produces them. Display-unit
 conversion happens in the browser using the table shipped in ``hello``; the
@@ -17,7 +17,10 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any, ClassVar
 
-PROTOCOL_VERSION = 1
+from hotwell.local import LOCAL_SPEC
+
+#: 2: several panels in the manifest, plant options, procedures, gauge glasses.
+PROTOCOL_VERSION = 2
 
 # ------------------------------------------------------------------ server -> client
 
@@ -34,7 +37,7 @@ class Hello:
     protocol_version: int
     hotwell_version: str
     scenario: dict[str, Any] | None      # name, source, seed, load_mw, max_t
-    fidelity: dict[str, Any]             # drum model, 1E/3E, seed
+    fidelity: dict[str, Any]             # plant setup, simconfig.DEFAULT_FIDELITY keys
     status: dict[str, Any]               # see SimSession.status()
     obs_spec: list[dict[str, Any]]       # InstrumentSpec rows, SI
     obs_spec_digest: str
@@ -43,7 +46,16 @@ class Hello:
     annunciator: list[dict[str, Any]]    # window list from the protection table
     scenarios: list[dict[str, Any]]      # picker: builtin + local, labeled
     gauge_faces: dict[str, str] = field(default_factory=dict)   # id -> SVG (P1)
-    manifest: dict[str, Any] = field(default_factory=dict)      # placement (P1)
+    manifest: dict[str, Any] = field(default_factory=dict)      # the panels (P1)
+    #: Forms for the events the instructor can insert in this plant (injection.py).
+    injectables: list[dict[str, Any]] = field(default_factory=list)
+    #: This plant's operating procedures (procedures.py).
+    procedures: list[dict[str, Any]] = field(default_factory=list)
+    #: Gauge glasses: name, visible range [m], description (hotwell.local).
+    local_indicators: list[dict[str, Any]] = field(default_factory=list)
+    #: Events so far, oldest first. A browser window opened mid-run for a second
+    #: operator needs the log, the first-out plate and the trips it missed.
+    recent_events: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -78,7 +90,8 @@ class Event:
     tick: int
     t: float
     kind: str                            # alarm|first_out|pump|safety_valve|
-                                         # breaker|plant_dead|action|instructor
+                                         # breaker|plant_dead|envelope_exit|
+                                         # action|procedure|local
     id: str = ""                         # alarm id, pump name, action key
     state: str = ""                      # active|acknowledged|clear|running|...
     text: str = ""                       # rendered SOE line
@@ -121,16 +134,15 @@ def encode(msg: Any) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ client -> server
 
-#: Scenario event types the instructor station may inject live (§4).
-INJECTABLE_EVENTS = ("trip_pump", "inhibit_start", "sensor_fault", "set_load",
-                     "set_air_ingress")
-
-#: Instructor commands (§4).
+#: Instructor commands (§4). Whether an injected event or a procedure is valid
+#: depends on the plant, so injection.py and procedures.py check those.
 INSTRUCTOR_COMMANDS = ("load_scenario", "run", "pause", "speed", "reset",
-                       "inject_event", "export_session")
+                       "inject_event", "export_session",
+                       "procedure_start", "procedure_stop")
 
-#: Allowed speeds — steps per wall tick. dt never changes (§1).
-SPEEDS = (1, 2, 5)
+#: Allowed speeds — steps per wall tick. dt never changes (§1). The two fast ones
+#: are for the solar day: 24 h takes 24 minutes at 60.
+SPEEDS = (1, 2, 5, 20, 60)
 
 
 class ProtocolError(ValueError):
@@ -158,13 +170,17 @@ def parse_client(raw: Any) -> tuple[str, dict[str, Any]]:
         body = {"command": cmd, "params": raw.get("params") or {}}
         if not isinstance(body["params"], dict):
             raise ProtocolError("instructor: 'params' must be an object")
-        if cmd == "inject_event":
-            etype = body["params"].get("event")
-            if etype not in INJECTABLE_EVENTS:
-                raise ProtocolError(f"inject_event: {etype!r} is not injectable")
+        if cmd == "inject_event" and not isinstance(body["params"].get("event"), str):
+            raise ProtocolError("inject_event: 'event' must be a string")
+        if not isinstance(body["params"].get("params", {}), dict):
+            raise ProtocolError(f"{cmd}: 'params' must be an object")
         if cmd == "speed" and body["params"].get("speed") not in SPEEDS:
             raise ProtocolError(f"speed must be one of {SPEEDS}")
         return "instructor", body
+    if mtype == "read_local":
+        if raw.get("name") not in [s.name for s in LOCAL_SPEC]:
+            raise ProtocolError(f"read_local: no gauge glass {raw.get('name')!r}")
+        return "read_local", {"name": raw["name"]}
     if mtype == "chart_query":
         signals = raw.get("signals")
         if not isinstance(signals, list) or not signals:

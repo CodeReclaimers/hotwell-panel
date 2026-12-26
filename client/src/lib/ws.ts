@@ -91,6 +91,11 @@ export class Connection {
     this.send({ type: 'instructor', command, params });
   }
 
+  /** Take a reading at a gauge glass; it comes back as a `local` event. */
+  readLocal(name: string): void {
+    this.send({ type: 'read_local', name });
+  }
+
   /** Historian query for the strip charts (§8.1). */
   chartQuery(requestId: string, signals: string[], t0: number, t1: number,
              maxPoints = 900): void {

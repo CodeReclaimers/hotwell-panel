@@ -86,14 +86,14 @@ def test_page_loads_and_receives_hello(page):
         elements: document.querySelectorAll('#layer-elements > g').length,
     })""")
     print(f"\n  {info}")
-    assert info["protocol"] == 1
-    assert info["gauges"] == 17
-    assert info["windows"] == 19          # one per protection-table condition
+    assert info["protocol"] == 2
+    assert info["gauges"] == 10      # the unit overview, base plant
+    assert info["windows"] == 22          # one per protection-table condition
     # §5.2 (Svelte migration): every generated face arrives in hello; the DOM
     # carries one {@html}-injected face per PLACED gauge, not a shared defs.
-    assert info["faces_in_hello"] == 23
-    assert info["faces_in_dom"] == 17
-    assert info["elements"] == 39   # 35 board devices + 4 annunciator controls
+    assert info["faces_in_hello"] == 29
+    assert info["faces_in_dom"] == 10
+    assert info["elements"] == 22   # 18 of the overview + 4 common annunciator controls
     assert page.errors == [], page.errors
 
 

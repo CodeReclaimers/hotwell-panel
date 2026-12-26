@@ -1,338 +1,242 @@
-# Panel placement manifest (PLAN-panel.md §6.1).
+# Panel placement manifest (PLAN-panel.md §6.1): one entry per operating position.
 #
-# Validated at server start and by pytest against the INSTALLED hotwell's
-# ObservationSpec, ACTION_SCHEMA and protection table — so this file is also the
-# cross-repo compatibility gate (§12.3). Validation covers: every instrument
-# reference exists, every action reference exists, the annunciator grid has room
-# for every window plus spares, nothing falls off the canvas, nothing overlaps,
-# everything sits on the 8 px grid, and every instrument is placed or explicitly
-# unplaced with a reason.
+# Validated at server start and by pytest against the INSTALLED hotwell, for every
+# plant the instructor can set up (contracts.PLANTS), so this file is also the
+# cross-repo compatibility gate (§12.3). What manifest.py checks: every reference
+# exists; every instrument, action, gauge glass, alarm window and window-less trip
+# is on the board or excused below; every window belongs to exactly one operating
+# panel (that is the panel whose selector tab shows its alarm); each annunciator
+# has ~30% spares; nothing overlaps or leaves the canvas; everything is on the
+# 8 px grid.
 #
-# Coordinates are top-left in a 1600x900 design space. Gauges give `size`
-# (diameter); everything else gives `w`/`h`. Layout runs left to right along the
-# flow path, grouped by system (§10), with the mimic one-line drawn in the band
-# above each group's gauges (board.svg).
+# Each panel has its own 1600x900 canvas, coordinates top-left. Gauges give `size`
+# (diameter); everything else `w`/`h`. `requires: solar|battery` drops an item, or a
+# whole panel, when the plant has no such equipment. A panel without `windows:`
+# repeats all of them (the overview). `mimic:` names client/src/mimics/<name>.svg.
 
-version: 1
+version: 2
 canvas: {width: 1600, height: 900}
 
-regions:
-  annunciator: {x: 0,   y: 0,   w: 1600, h: 144}
-  mimic:       {x: 0,   y: 144, w: 928,  h: 756}
-  right:       {x: 936, y: 144, w: 664,  h: 756}
-  soe:         {x: 944, y: 600, w: 648,  h: 192}
-  advisor:     {x: 944, y: 800, w: 648,  h: 92}
+# On every panel, in the same place, so the hand finds them without looking.
+# SILENCE, RESET and LAMP TEST act on the windows, not the plant, so they carry no
+# core action. ACKNOWLEDGE sends one `alarm.ack` per window flashing ON THE PANEL IN
+# VIEW: nobody can acknowledge an alarm they have not been shown.
+common:
+  regions:
+    soe: {x: 944, y: 640, w: 648, h: 252}
+  elements:
+    - {id: button_ann_silence, kind: button, x: 944, y: 8, w: 152, h: 56, label: "SILENCE",
+       options: {local: silence}}
+    - {id: button_ann_ack, kind: button, x: 1104, y: 8, w: 160, h: 56, label: "ACKNOWLEDGE",
+       options: {local: ack, action: alarm.ack}}
+    - {id: button_ann_reset, kind: button, x: 1272, y: 8, w: 152, h: 56, label: "RESET",
+       options: {local: reset}}
+    - {id: button_ann_lamptest, kind: button, x: 1432, y: 8, w: 160, h: 56, label: "LAMP TEST",
+       options: {local: lamp_test}}
 
-# Engraved group title plates, mirroring the mimic's left-to-right flow (§10).
-groups:
-  - {id: g_condensate, title: "CONDENSATE",        x: 8,   y: 152, w: 208, h: 384}
-  - {id: g_feed,       title: "FEEDWATER / DA",    x: 224, y: 152, w: 288, h: 384}
-  - {id: g_boiler,     title: "BOILER",            x: 520, y: 152, w: 176, h: 384}
-  - {id: g_turbine,    title: "TURBINE-ELECTRIC",  x: 704, y: 152, w: 216, h: 384}
-  - {id: g_stations,   title: "CONTROL STATIONS",  x: 8,   y: 544, w: 912, h: 224}
-  - {id: g_trips,      title: "MANUAL TRIP",       x: 8,   y: 776, w: 912, h: 112}
-
-# The annunciator array. Windows fill from the protection table in table order;
-# the rest are engraved blanks (§7). 6 x 5 = 30 cells for 19 conditions = 58%
-# spare, comfortably over the ~30% the plan asks for.
-annunciator:
-  x: 8
-  y: 8
-  cols: 5
-  rows: 6
-  cell_w: 260
-  cell_h: 22
-
-elements:
-  # ------------------------------- annunciator controls (§7), right of the grid
-  # SILENCE, RESET and LAMP TEST are panel-local: they act on the window state
-  # machine, not on the plant, so they carry no core action. ACK does — it
-  # sends one `alarm.ack` per flashing window.
-  - id: button_ann_silence
-    kind: button
-    x: 1320
-    y: 16
-    w: 128
-    h: 44
-    label: "SILENCE"
-    options: {local: silence}
-  - id: button_ann_ack
-    kind: button
-    x: 1456
-    y: 16
-    w: 128
-    h: 44
-    label: "ACKNOWLEDGE"
-    options: {local: ack, action: alarm.ack}
-  - id: button_ann_reset
-    kind: button
-    x: 1320
-    y: 72
-    w: 128
-    h: 44
-    label: "RESET"
-    options: {local: reset}
-  - id: button_ann_lamptest
-    kind: button
-    x: 1456
-    y: 72
-    w: 128
-    h: 44
-    label: "LAMP TEST"
-    options: {local: lamp_test}
-
-  # ------------------------------------------------------------- condensate
-  - {id: gauge_hotwell_level,   kind: gauge, instrument: hotwell_level,
-     x: 16,  y: 248, size: 88}
-  - {id: gauge_condensate_flow, kind: gauge, instrument: condensate_flow,
-     x: 112, y: 248, size: 88}
-  - {id: gauge_cp1_current,     kind: gauge, instrument: cp1_current,
-     x: 24,  y: 360, size: 64}
-  - {id: gauge_cp2_current,     kind: gauge, instrument: cp2_current,
-     x: 128, y: 360, size: 64}
-  - id: grip_cp1
-    kind: grip
-    x: 16
-    y: 456
-    w: 88
-    h: 80
-    label: "CP-1"
-    options:
-      pump: cp1
-      start_action: cp1.start
-      stop_action: cp1.stop
-      running_indication: cp1_running
-      tripped_indication: cp1_tripped
-  - id: grip_cp2
-    kind: grip
-    x: 112
-    y: 456
-    w: 88
-    h: 80
-    label: "CP-2"
-    options:
-      pump: cp2
-      start_action: cp2.start
-      stop_action: cp2.stop
-      running_indication: cp2_running
-      tripped_indication: cp2_tripped
-
-  # -------------------------------------------------------------- feedwater
-  - {id: gauge_da_level,     kind: gauge, instrument: da_level,
-     x: 232, y: 248, size: 80}
-  - {id: gauge_da_pressure,  kind: gauge, instrument: da_pressure,
-     x: 320, y: 248, size: 80}
-  - {id: gauge_feed_flow,    kind: gauge, instrument: feed_flow,
-     x: 408, y: 248, size: 80}
-  - {id: gauge_fp1_current,  kind: gauge, instrument: fp1_current,
-     x: 232, y: 360, size: 64}
-  - {id: gauge_fp2_current,  kind: gauge, instrument: fp2_current,
-     x: 304, y: 360, size: 64}
-  - {id: gauge_fp1_npsh,     kind: gauge, instrument: fp1_npsh_margin,
-     x: 376, y: 360, size: 64}
-  - {id: gauge_fp2_npsh,     kind: gauge, instrument: fp2_npsh_margin,
-     x: 448, y: 360, size: 64}
-  - id: grip_fp1
-    kind: grip
-    x: 232
-    y: 456
-    w: 88
-    h: 80
-    label: "FP-1"
-    options:
-      pump: fp1
-      start_action: fp1.start
-      stop_action: fp1.stop
-      running_indication: fp1_running
-      tripped_indication: fp1_tripped
-  - id: grip_fp2
-    kind: grip
-    x: 328
-    y: 456
-    w: 88
-    h: 80
-    label: "FP-2"
-    options:
-      pump: fp2
-      start_action: fp2.start
-      stop_action: fp2.stop
-      running_indication: fp2_running
-      tripped_indication: fp2_tripped
-
-  # ----------------------------------------------------------------- boiler
-  - {id: gauge_drum_level,    kind: gauge, instrument: drum_level,
-     x: 528, y: 248, size: 112}
-  - {id: gauge_drum_pressure, kind: gauge, instrument: drum_pressure,
-     x: 528, y: 384, size: 112}
-  - id: lamp_safety_valve
-    kind: lamp
-    x: 648
-    y: 256
-    w: 40
-    h: 40
-    label: "SV OPEN"
-    options: {indication: safety_valve_open, color: red}
-  - id: lamp_mft
-    kind: lamp
-    x: 648
-    y: 320
-    w: 40
-    h: 40
-    label: "MFT"
-    options: {indication: mft, color: red}
-  - id: lamp_turbine_trip
-    kind: lamp
-    x: 648
-    y: 384
-    w: 40
-    h: 40
-    label: "TURB TRIP"
-    options: {indication: turbine_trip, color: red}
-
-  # ------------------------------------------------------- turbine-electric
-  - {id: gauge_chest_pressure, kind: gauge, instrument: chest_pressure,
-     x: 712, y: 248, size: 88}
-  - {id: gauge_steam_flow,     kind: gauge, instrument: steam_flow,
-     x: 808, y: 248, size: 88}
-  - {id: gauge_shaft_rpm,      kind: gauge, instrument: shaft_rpm,
-     x: 712, y: 360, size: 88, label: "TACHOMETER"}
-  - {id: gauge_cond_pressure,  kind: gauge, instrument: cond_pressure,
-     x: 808, y: 360, size: 88}
-  - id: breaker_generator
-    kind: breaker
-    x: 712
-    y: 472
-    w: 88
-    h: 64
-    label: "GEN OUTPUT"
-    options:
-      indication: breaker_closed
-      controllable: false
-  - id: breaker_nonvital
-    kind: breaker
-    x: 808
-    y: 472
-    w: 88
-    h: 64
-    label: "NON-VITAL"
-    options:
-      indication: nonvital_connected
-      controllable: true
-      action: loads.nonvital.connect
-
-  # ------------------------------------------ controller stations (§6.3)
-  - id: station_drum_level
-    kind: station
-    instrument: drum_level
-    x: 16
-    y: 576
-    w: 208
-    h: 176
-    label: "DRUM LEVEL"
-    options:
-      loop: drum_level
-      output_instrument: fw_valve_pos
-      mode_action: loop.drum_level.mode
-      manual_action: fw_valve.manual_cmd
-      slew: 0.02
-      # §6.3: the 1E/3E element mode shows as a legend lamp — D18 made visible.
-      element_mode_lamp: true
-  - id: station_drum_pressure
-    kind: station
-    instrument: drum_pressure
-    x: 232
-    y: 576
-    w: 208
-    h: 176
-    label: "DRUM PRESS"
-    options:
-      loop: drum_pressure
-      output_instrument: firing_rate
-      mode_action: loop.drum_pressure.mode
-      manual_action: firing.manual_cmd
-      slew: 0.02
-  - id: station_da_level
-    kind: station
-    instrument: da_level
-    x: 448
-    y: 576
-    w: 208
-    h: 176
-    label: "DA LEVEL"
-    options:
-      loop: da_level
-      output_instrument: da_lcv_pos
-      mode_action: loop.da_level.mode
-      manual_action: da_lcv.manual_cmd
-      slew: 0.02
-  - id: station_governor
-    kind: station
-    x: 664
-    y: 576
-    w: 248
-    h: 176
-    label: "GOVERNOR   5% DROOP"
-    options:
-      loop: governor
-      output_instrument: throttle_pos
-      extra_instruments: [mw_out, frequency]
-      raise_action: governor.load_ref_mw
-      lower_action: governor.load_ref_mw
-      step_mw: 0.25
-
-  # -------------------------------------- covered manual trips (hotwell 0.2.0)
-  - id: button_manual_mft
-    kind: button
-    x: 16
-    y: 808
-    w: 176
-    h: 64
-    label: "MANUAL MFT"
-    options: {action: trips.manual_mft, covered: true}
-  - id: button_manual_turbine
-    kind: button
-    x: 208
-    y: 808
-    w: 200
-    h: 64
-    label: "MANUAL TURB TRIP"
-    options: {action: trips.manual_turbine, covered: true}
-  - id: button_trips_reset
-    kind: button
-    x: 424
-    y: 808
-    w: 152
-    h: 64
-    label: "TRIP RESET"
-    options: {action: trips.reset, covered: false}
-
-  # ------------------------------------------------ right pane recorders (§8.1)
-  - id: chart_recorder_1
-    kind: chart
-    x: 944
-    y: 152
-    w: 648
-    h: 216
-    label: "RECORDER 1"
-    options:
-      # The shrink/swell showcase (§8.1).
-      pens: [drum_level, feed_flow, steam_flow]
-      span_min: 10
-  - id: chart_recorder_2
-    kind: chart
-    x: 944
-    y: 376
-    w: 648
-    h: 216
-    label: "RECORDER 2"
-    options:
-      pens: [frequency, mw_out, drum_pressure]
-      span_min: 10
-
-# §6.1 coverage rule: every instrument in ObservationSpec appears above or is
-# listed here with a reason. All 22 are placed, so this is empty. The six
-# signals with no board gauge of their own — fw_valve_pos, firing_rate,
-# da_lcv_pos, throttle_pos, mw_out, frequency — are placed as M/A-station output
-# and adjacent meters per §6.3, which counts as placement. The validator rejects
-# listing an instrument in both places.
+# Contract names deliberately not on any panel, each with a reason. An entry that is
+# also placed, or that hotwell does not know, is an error.
 unplaced: {}
+
+panels:
+
+  # ====================================================================
+  - id: unit
+    title: "UNIT OVERVIEW"
+    mimic: unit
+    annunciator: {x: 8, y: 8, cols: 6, rows: 6, cell_w: 152, cell_h: 24}
+    regions:
+      advisor: {x: 8, y: 752, w: 928, h: 140}
+    groups:
+      - {title: "PLANT", x: 8, y: 168, w: 928, h: 456}
+      - {title: "TRIPS", x: 8, y: 640, w: 928, h: 96}
+    elements:
+      - {id: unit_drum_level, kind: gauge, instrument: drum_level, x: 24, y: 304, size: 128}
+      - {id: unit_drum_pressure, kind: gauge, instrument: drum_pressure, x: 176, y: 304, size: 128}
+      - {id: unit_steam_flow, kind: gauge, instrument: steam_flow, x: 328, y: 304, size: 128}
+      - {id: unit_feed_flow, kind: gauge, instrument: feed_flow, x: 480, y: 304, size: 128}
+      - {id: unit_mw_out, kind: gauge, instrument: mw_out, x: 632, y: 304, size: 128}
+      - {id: unit_frequency, kind: gauge, instrument: frequency, x: 784, y: 304, size: 128}
+      - {id: unit_hotwell_level, kind: gauge, instrument: hotwell_level, x: 24, y: 464, size: 128}
+      - {id: unit_da_level, kind: gauge, instrument: da_level, x: 176, y: 464, size: 128}
+      - {id: unit_condensate_flow, kind: gauge, instrument: condensate_flow, x: 328, y: 464, size: 128}
+      - {id: unit_cond_pressure, kind: gauge, instrument: cond_pressure, x: 480, y: 464, size: 128}
+      - {id: unit_solar_power, kind: gauge, instrument: solar_power, x: 632, y: 464, size: 128, requires: solar}
+      - {id: unit_battery_charge, kind: gauge, instrument: battery_charge, x: 784, y: 464, size: 128, requires: battery}
+      - {id: unit_lamp_sv, kind: lamp, x: 24, y: 664, w: 64, h: 48, label: "SV OPEN",
+         options: {indication: safety_valve_open, color: red}}
+      - {id: unit_lamp_mft, kind: lamp, x: 104, y: 664, w: 64, h: 48, label: "MFT",
+         options: {indication: mft, color: red}}
+      - {id: unit_lamp_turbine, kind: lamp, x: 184, y: 664, w: 64, h: 48, label: "TURB TRIP",
+         options: {indication: turbine_trip, color: red}}
+      - {id: unit_manual_mft, kind: button, x: 304, y: 656, w: 184, h: 64, label: "MANUAL MFT",
+         options: {action: trips.manual_mft, covered: true}}
+      - {id: unit_manual_turbine, kind: button, x: 512, y: 656, w: 184, h: 64, label: "MANUAL TURB TRIP",
+         options: {action: trips.manual_turbine, covered: true}}
+      - {id: unit_trips_reset, kind: button, x: 720, y: 656, w: 184, h: 64, label: "TRIP RESET",
+         options: {action: trips.reset, covered: false}}
+      - {id: unit_recorder_1, kind: chart, x: 944, y: 96, w: 648, h: 240, label: "RECORDER",
+         options: {pens: [drum_level, feed_flow, steam_flow], span_min: 10}}
+      - {id: unit_recorder_2, kind: chart, x: 944, y: 360, w: 648, h: 240, label: "RECORDER",
+         options: {pens: [frequency, mw_out, drum_pressure], span_min: 10}}
+
+  # ====================================================================
+  - id: feed
+    title: "CONDENSATE / FEED"
+    mimic: feed
+    annunciator: {x: 8, y: 8, cols: 4, rows: 3, cell_w: 232, cell_h: 40}
+    windows: [HOTWELL_LO, HOTWELL_HI, DA_LO, DA_HI, CP1_SUCTION, CP2_SUCTION, FP1_SUCTION, FP2_SUCTION]
+    trips: [CP1_TRIP, CP2_TRIP, FP1_TRIP, FP2_TRIP]
+    groups:
+      - {title: "CONDENSATE", x: 8, y: 152, w: 456, h: 448}
+      - {title: "FEEDWATER / DA", x: 472, y: 152, w: 464, h: 448}
+      - {title: "CONTROL STATIONS", x: 8, y: 624, w: 656, h: 224}
+      - {title: "GAUGE GLASSES", x: 672, y: 624, w: 264, h: 224}
+    elements:
+      - {id: gauge_hotwell_level, kind: gauge, instrument: hotwell_level, x: 24, y: 272, size: 88}
+      - {id: gauge_condensate_flow, kind: gauge, instrument: condensate_flow, x: 136, y: 272, size: 88}
+      - {id: gauge_makeup_flow, kind: gauge, instrument: makeup_flow, x: 248, y: 272, size: 88}
+      - {id: gauge_spill_flow, kind: gauge, instrument: spill_flow, x: 360, y: 272, size: 88}
+      - {id: gauge_da_level, kind: gauge, instrument: da_level, x: 480, y: 272, size: 88}
+      - {id: gauge_da_pressure, kind: gauge, instrument: da_pressure, x: 592, y: 272, size: 88}
+      - {id: gauge_feed_flow, kind: gauge, instrument: feed_flow, x: 704, y: 272, size: 88}
+      - {id: feed_drum_level, kind: gauge, instrument: drum_level, x: 816, y: 272, size: 88}
+      - {id: gauge_cp1_current, kind: gauge, instrument: cp1_current, x: 24, y: 392, size: 80}
+      - {id: gauge_cp1_npsh_margin, kind: gauge, instrument: cp1_npsh_margin, x: 136, y: 392, size: 80}
+      - {id: gauge_cp2_current, kind: gauge, instrument: cp2_current, x: 248, y: 392, size: 80}
+      - {id: gauge_cp2_npsh_margin, kind: gauge, instrument: cp2_npsh_margin, x: 360, y: 392, size: 80}
+      - {id: gauge_fp1_current, kind: gauge, instrument: fp1_current, x: 480, y: 392, size: 80}
+      - {id: gauge_fp1_npsh_margin, kind: gauge, instrument: fp1_npsh_margin, x: 592, y: 392, size: 80}
+      - {id: gauge_fp2_current, kind: gauge, instrument: fp2_current, x: 704, y: 392, size: 80}
+      - {id: gauge_fp2_npsh_margin, kind: gauge, instrument: fp2_npsh_margin, x: 816, y: 392, size: 80}
+      - {id: grip_cp1, kind: grip, x: 72, y: 512, w: 88, h: 80, label: "CP-1",
+         options: {pump: cp1, start_action: cp1.start, stop_action: cp1.stop, running_indication: cp1_running, tripped_indication: cp1_tripped}}
+      - {id: grip_cp2, kind: grip, x: 296, y: 512, w: 88, h: 80, label: "CP-2",
+         options: {pump: cp2, start_action: cp2.start, stop_action: cp2.stop, running_indication: cp2_running, tripped_indication: cp2_tripped}}
+      - {id: grip_fp1, kind: grip, x: 528, y: 512, w: 88, h: 80, label: "FP-1",
+         options: {pump: fp1, start_action: fp1.start, stop_action: fp1.stop, running_indication: fp1_running, tripped_indication: fp1_tripped}}
+      - {id: grip_fp2, kind: grip, x: 752, y: 512, w: 88, h: 80, label: "FP-2",
+         options: {pump: fp2, start_action: fp2.start, stop_action: fp2.stop, running_indication: fp2_running, tripped_indication: fp2_tripped}}
+      - {id: station_makeup, kind: station, instrument: hotwell_level, x: 16, y: 648, w: 208, h: 184, label: "HOTWELL MAKEUP",
+         options: {loop: hotwell_level, output_instrument: makeup_valve_pos, mode_action: loop.hotwell_level.mode, manual_action: makeup_valve.manual_cmd, slew: 0.02}}
+      - {id: station_spill, kind: station, instrument: hotwell_level, x: 232, y: 648, w: 208, h: 184, label: "HOTWELL SPILL",
+         options: {loop: hotwell_spill, output_instrument: spill_valve_pos, mode_action: loop.hotwell_spill.mode, manual_action: spill_valve.manual_cmd, slew: 0.02}}
+      - {id: station_da_level, kind: station, instrument: da_level, x: 448, y: 648, w: 208, h: 184, label: "DA LEVEL",
+         options: {loop: da_level, output_instrument: da_lcv_pos, mode_action: loop.da_level.mode, manual_action: da_lcv.manual_cmd, slew: 0.02}}
+      - {id: glass_hotwell, kind: glass, x: 680, y: 648, w: 120, h: 184, label: "HOTWELL GLASS",
+         options: {indicator: hotwell_glass}}
+      - {id: glass_da, kind: glass, x: 808, y: 648, w: 120, h: 184, label: "DA GLASS",
+         options: {indicator: da_glass}}
+      - {id: feed_recorder_1, kind: chart, x: 944, y: 96, w: 648, h: 240, label: "RECORDER",
+         options: {pens: [hotwell_level, da_level, drum_level], span_min: 10}}
+      - {id: feed_recorder_2, kind: chart, x: 944, y: 360, w: 648, h: 240, label: "RECORDER",
+         options: {pens: [condensate_flow, feed_flow, makeup_flow], span_min: 10}}
+
+  # ====================================================================
+  - id: boiler
+    title: "BOILER"
+    mimic: boiler
+    annunciator: {x: 8, y: 8, cols: 4, rows: 3, cell_w: 232, cell_h: 40}
+    windows: [DRUM_LVL_LOLO, DRUM_LVL_LO, DRUM_LVL_HI, DRUM_LVL_HIHI, DRUM_P_LO, DRUM_P_HI, SAFETY_VALVE]
+    trips: [MFT, MANUAL_MFT]
+    groups:
+      - {title: "BOILER", x: 8, y: 152, w: 928, h: 400}
+      - {title: "CONTROL STATIONS", x: 8, y: 576, w: 440, h: 224}
+      - {title: "MANUAL TRIP", x: 464, y: 576, w: 472, h: 112}
+    elements:
+      - {id: gauge_drum_level, kind: gauge, instrument: drum_level, x: 24, y: 344, size: 160}
+      - {id: gauge_drum_pressure, kind: gauge, instrument: drum_pressure, x: 208, y: 344, size: 160}
+      - {id: boiler_feed_flow, kind: gauge, instrument: feed_flow, x: 400, y: 344, size: 112}
+      - {id: boiler_steam_flow, kind: gauge, instrument: steam_flow, x: 528, y: 344, size: 112}
+      - {id: boiler_chest_pressure, kind: gauge, instrument: chest_pressure, x: 656, y: 344, size: 112}
+      - {id: lamp_safety_valve, kind: lamp, x: 424, y: 488, w: 64, h: 48, label: "SV OPEN",
+         options: {indication: safety_valve_open, color: red}}
+      - {id: lamp_mft, kind: lamp, x: 552, y: 488, w: 64, h: 48, label: "MFT",
+         options: {indication: mft, color: red}}
+      - {id: boiler_lamp_turbine, kind: lamp, x: 680, y: 488, w: 64, h: 48, label: "TURB TRIP",
+         options: {indication: turbine_trip, color: red}}
+      - {id: glass_drum, kind: glass, x: 800, y: 344, w: 120, h: 184, label: "DRUM GLASS",
+         options: {indicator: drum_glass}}
+      - {id: station_drum_level, kind: station, instrument: drum_level, x: 16, y: 600, w: 208, h: 184, label: "DRUM LEVEL",
+         options: {loop: drum_level, output_instrument: fw_valve_pos, mode_action: loop.drum_level.mode, manual_action: fw_valve.manual_cmd, slew: 0.02, element_mode_lamp: true}}
+      - {id: station_drum_pressure, kind: station, instrument: drum_pressure, x: 232, y: 600, w: 208, h: 184, label: "DRUM PRESS / FIRING",
+         options: {loop: drum_pressure, output_instrument: firing_rate, mode_action: loop.drum_pressure.mode, manual_action: firing.manual_cmd, slew: 0.02}}
+      - {id: button_manual_mft, kind: button, x: 472, y: 608, w: 216, h: 64, label: "MANUAL MFT",
+         options: {action: trips.manual_mft, covered: true}}
+      - {id: boiler_trips_reset, kind: button, x: 704, y: 608, w: 216, h: 64, label: "TRIP RESET",
+         options: {action: trips.reset, covered: false}}
+      - {id: boiler_recorder_1, kind: chart, x: 944, y: 96, w: 648, h: 240, label: "RECORDER",
+         options: {pens: [drum_level, feed_flow, steam_flow], span_min: 10}}
+      - {id: boiler_recorder_2, kind: chart, x: 944, y: 360, w: 648, h: 240, label: "RECORDER",
+         options: {pens: [drum_pressure, firing_rate, mw_out], span_min: 10}}
+
+  # ====================================================================
+  - id: turbine
+    title: "TURBINE-GENERATOR"
+    mimic: turbine
+    annunciator: {x: 8, y: 8, cols: 4, rows: 3, cell_w: 232, cell_h: 40}
+    windows: [FREQ_LO, FREQ_HI, UF_SHED, UF_TRIP, OVERSPEED, COND_P_HI, COND_P_HIHI, GEN_LO]
+    trips: [MANUAL_TURBINE_TRIP]
+    groups:
+      - {title: "TURBINE", x: 8, y: 152, w: 456, h: 456}
+      - {title: "GENERATOR / BUS", x: 472, y: 152, w: 464, h: 456}
+      - {title: "GOVERNOR", x: 8, y: 632, w: 272, h: 224}
+      - {title: "MANUAL TRIP", x: 296, y: 632, w: 472, h: 112}
+    elements:
+      - {id: gauge_chest_pressure, kind: gauge, instrument: chest_pressure, x: 40, y: 312, size: 112}
+      - {id: gauge_steam_flow, kind: gauge, instrument: steam_flow, x: 216, y: 312, size: 112}
+      - {id: gauge_shaft_rpm, kind: gauge, instrument: shaft_rpm, x: 40, y: 464, size: 112, label: "TACHOMETER"}
+      - {id: gauge_cond_pressure, kind: gauge, instrument: cond_pressure, x: 216, y: 464, size: 112}
+      - {id: lamp_turbine_trip, kind: lamp, x: 376, y: 344, w: 64, h: 48, label: "TURB TRIP",
+         options: {indication: turbine_trip, color: red}}
+      - {id: gauge_mw_out, kind: gauge, instrument: mw_out, x: 496, y: 312, size: 112}
+      - {id: gauge_frequency, kind: gauge, instrument: frequency, x: 640, y: 312, size: 112}
+      - {id: gauge_bus_load, kind: gauge, instrument: bus_load, x: 784, y: 312, size: 112, requires: solar}
+      - {id: breaker_generator, kind: breaker, x: 504, y: 496, w: 96, h: 64, label: "GEN OUTPUT",
+         options: {indication: breaker_closed, controllable: false}}
+      - {id: breaker_nonvital, kind: breaker, x: 648, y: 496, w: 96, h: 64, label: "NON-VITAL",
+         options: {indication: nonvital_connected, controllable: true, action: loads.nonvital.connect}}
+      - {id: station_governor, kind: station, x: 16, y: 656, w: 248, h: 184, label: "GOVERNOR 5% DROOP",
+         options: {loop: governor, output_instrument: throttle_pos, extra_instruments: [mw_out, frequency], raise_action: governor.load_ref_mw, lower_action: governor.load_ref_mw, step_mw: 0.25}}
+      - {id: button_manual_turbine, kind: button, x: 304, y: 664, w: 216, h: 64, label: "MANUAL TURB TRIP",
+         options: {action: trips.manual_turbine, covered: true}}
+      - {id: button_trips_reset, kind: button, x: 536, y: 664, w: 216, h: 64, label: "TRIP RESET",
+         options: {action: trips.reset, covered: false}}
+      - {id: turbine_recorder_1, kind: chart, x: 944, y: 96, w: 648, h: 240, label: "RECORDER",
+         options: {pens: [mw_out, frequency, throttle_pos], span_min: 10}}
+      - {id: turbine_recorder_2, kind: chart, x: 944, y: 360, w: 648, h: 240, label: "RECORDER",
+         options: {pens: [chest_pressure, steam_flow, cond_pressure], span_min: 10}}
+
+  # ====================================================================
+  - id: solar
+    title: "SOLAR / BATTERY"
+    requires: solar
+    mimic: solar
+    annunciator: {x: 8, y: 8, cols: 4, rows: 2, cell_w: 232, cell_h: 40}
+    windows: [BATT_LO, BATT_HI]
+    trips: [BATTERY_TRIP]
+    groups:
+      - {title: "SOLAR FIELD", x: 8, y: 152, w: 456, h: 304}
+      - {title: "BATTERY", x: 472, y: 152, w: 464, h: 304, requires: battery}
+      - {title: "UNIT", x: 8, y: 472, w: 456, h: 144}
+      - {title: "CONTROL STATIONS", x: 8, y: 632, w: 656, h: 224}
+    elements:
+      - {id: gauge_sunlight, kind: gauge, instrument: sunlight, x: 40, y: 312, size: 112}
+      - {id: gauge_solar_power, kind: gauge, instrument: solar_power, x: 184, y: 312, size: 112}
+      - {id: breaker_solar, kind: breaker, x: 344, y: 336, w: 96, h: 64, label: "SOLAR FIELD",
+         options: {indication: solar_connected, controllable: true, action: solar.connect}}
+      - {id: gauge_battery_power, kind: gauge, instrument: battery_power, x: 496, y: 312, size: 112, requires: battery}
+      - {id: gauge_battery_charge, kind: gauge, instrument: battery_charge, x: 640, y: 312, size: 112, requires: battery}
+      - {id: breaker_battery, kind: breaker, x: 800, y: 336, w: 96, h: 64, label: "BATTERY", requires: battery,
+         options: {indication: battery_connected, controllable: true, action: battery.connect}}
+      - {id: solar_bus_load, kind: gauge, instrument: bus_load, x: 40, y: 480, size: 112}
+      - {id: solar_mw_out, kind: gauge, instrument: mw_out, x: 184, y: 480, size: 112}
+      - {id: solar_frequency, kind: gauge, instrument: frequency, x: 328, y: 480, size: 112}
+      - {id: station_solar, kind: station, instrument: solar_power, x: 16, y: 656, w: 208, h: 184, label: "SOLAR LIMIT",
+         options: {loop: solar, limit_action: solar.limit_mw, step_mw: 1.0, full_mw: 40}}
+      - {id: station_battery, kind: station, x: 240, y: 656, w: 400, h: 184, label: "BATTERY", requires: battery,
+         options: {loop: battery, mode_action: loop.battery.mode, target_action: battery.gen_target_mw, power_action: battery.power_mw, step_mw: 0.5}}
+      - {id: solar_recorder_1, kind: chart, x: 944, y: 96, w: 648, h: 240, label: "RECORDER",
+         options: {pens: [sunlight, solar_power, bus_load], span_min: 10}}
+      - {id: solar_recorder_2, kind: chart, x: 944, y: 360, w: 648, h: 240, label: "RECORDER",
+         options: {pens: [mw_out, solar_power, frequency], span_min: 30}}

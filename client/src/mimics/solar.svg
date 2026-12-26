@@ -1,0 +1,37 @@
+<!--
+  Solar field and battery on the bus beside the generator. The battery line runs
+  toward the bus while discharging and away from it while charging.
+  Band y = 168..304.
+  Hooks, all driven by Mimic.svelte: data-flow (instrument: marching dashes while
+  it is nonzero), data-pump, data-valve (position instrument: green open, red shut),
+  data-indication, data-requires (hidden unless the plant has that equipment).
+-->
+<g class="mimic large">
+  <rect class="vessel" x="32" y="187" width="112" height="26" rx="3"/>
+  <text class="vessel-label" x="88" y="203">SOLAR FIELD</text>
+  <path class="flow-line" data-flow="solar_power" d="M144 200 H224"/>
+  <g class="breaker-sym" data-indication="solar_connected">
+    <rect x="224" y="192" width="16" height="16" rx="2"/>
+  </g>
+  <path class="flow-line" data-flow="solar_power" d="M240 200 H400"/>
+  <circle class="machine gen" cx="88" cy="256" r="20"/>
+  <text class="tag" x="88" y="259">GEN</text>
+  <path class="flow-line" data-flow="mw_out" d="M108 256 H224"/>
+  <g class="breaker-sym" data-indication="breaker_closed">
+    <rect x="224" y="248" width="16" height="16" rx="2"/>
+  </g>
+  <path class="flow-line" data-flow="mw_out" d="M240 256 H400"/>
+  <path class="pipe bus" d="M400 176 V276"/>
+  <text class="tag" x="384" y="182">BUS</text>
+  <rect class="vessel" x="344" y="276" width="112" height="24" rx="3"/>
+  <text class="vessel-label" x="400" y="291">LOADS</text>
+  <path class="flow-line" data-flow="battery_power" data-requires="battery" d="M680 200 H568"/>
+  <g class="breaker-sym" data-indication="battery_connected" data-requires="battery">
+    <rect x="552" y="192" width="16" height="16" rx="2"/>
+  </g>
+  <path class="flow-line" data-flow="battery_power" data-requires="battery" d="M552 200 H400"/>
+  <g data-requires="battery">
+  <rect class="vessel" x="680" y="187" width="112" height="26" rx="3"/>
+  <text class="vessel-label" x="736" y="203">BATTERY</text>
+  </g>
+</g>

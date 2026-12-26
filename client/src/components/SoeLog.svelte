@@ -11,15 +11,17 @@
   import { fmtT, soe } from '../lib/events.svelte';
   import type { SoeFilter } from '../lib/events.svelte';
   import { store } from '../lib/frame.svelte';
+  import type { ManifestPanel } from '../types';
 
-  const VISIBLE = 15;
+  let { panel }: { panel: ManifestPanel } = $props();
+
   const LINE_H = 11;
   const FILTERS: [string, SoeFilter][] = [
     ['ALL', 'all'], ['ALARMS', 'alarms'], ['ACTIONS', 'actions'],
   ];
 
-  const region = $derived(store.hello?.manifest.regions['soe'] ?? null);
-  const rows = $derived(soe.visible().slice(-VISIBLE));
+  const region = $derived(panel.regions['soe'] ?? null);
+  const rows = $derived(soe.visible().slice(-Math.floor(((region?.h ?? 0) - 26) / LINE_H)));
 
   /** Export the whole log (not just the visible window) as a text file. */
   function exportText(): void {

@@ -7,8 +7,8 @@ rather than absorbed into a tolerance.
 from __future__ import annotations
 
 import pytest
-from hotwell.sensors import OBSERVATION_SPEC
 
+from hotwell_panel.contracts import PLANTS, contract
 from hotwell_panel.displayunits import (
     convert,
     degf_from_degc,
@@ -24,7 +24,8 @@ from hotwell_panel.displayunits import (
 STEAM_FLOW_KG_S = 76.923
 FEED_FLOW_KG_S = 87.121
 
-_SPEC = {s.name: s for s in OBSERVATION_SPEC}
+SPEC = contract(PLANTS[-1]).instruments
+_SPEC = {s.name: s for s in SPEC}
 
 
 def quantize(name: str, si: float) -> float:
@@ -122,7 +123,7 @@ def test_pump_current_is_percent_of_rated():
 
 def test_every_sensed_instrument_has_a_descriptor():
     t = display_table()
-    missing = [s.name for s in OBSERVATION_SPEC if s.name not in t]
+    missing = [s.name for s in SPEC if s.name not in t]
     assert not missing, missing
     for name, d in t.items():
         assert d["hi"] > d["lo"], name
@@ -146,4 +147,30 @@ def test_derived_entries_declare_their_source():
     """`shaft_rpm` has no sensed instrument; the client needs to know that."""
     d = display_table()["shaft_rpm"]
     assert d["source"] == "frequency"
-    assert {s.name for s in OBSERVATION_SPEC}.isdisjoint({"shaft_rpm"})
+    assert {s.name for s in SPEC}.isdisjoint({"shaft_rpm"})
+
+
+def test_conversions_agree_with_hotwell_units():
+    """hotwell.units owns the factors; only pump current differs (percent of
+    rated here, amperes there), and the tachometer is derived."""
+    from hotwell.units import INSTRUMENT_UNITS, OPTIONAL_INSTRUMENT_UNITS
+    core = {**INSTRUMENT_UNITS, **OPTIONAL_INSTRUMENT_UNITS}
+    assert core.keys() == {s.name for s in SPEC}
+    checked = 0
+    for name, d in display_table().items():
+        if name.endswith("_current") or name == "shaft_rpm":
+            continue
+        assert (d["scale"], d["offset"]) == (core[name].scale, core[name].offset), name
+        checked += 1
+    print(f"\n  {checked} conversions identical to hotwell.units")
+    assert checked == len(SPEC) - 4
+
+
+def test_every_setpoint_is_on_its_gauge():
+    """A gauge that cannot show the value its alarm is set at is no use."""
+    t = display_table()
+    for c in contract(PLANTS[-1]).table.conditions:
+        d = t[c.signal]
+        v = convert(c.signal, c.setpoint, t)
+        print(f"  {c.id:<14} {v:8.2f} {d['unit']:<9} on {d['lo']}..{d['hi']}")
+        assert d["lo"] <= v <= d["hi"], c.id

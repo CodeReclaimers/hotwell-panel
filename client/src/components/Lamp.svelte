@@ -1,12 +1,12 @@
 <script lang="ts">
-  /** An indicating lamp: red = energised, green = deenergised (§10). */
+  /** An indicating lamp: dark until its indication is on (§10). */
   import { store } from '../lib/frame.svelte';
   import type { ManifestElement } from '../types';
   import Plate from './Plate.svelte';
 
   let { element }: { element: ManifestElement } = $props();
 
-  const r = $derived(Math.min(element.w, element.h) / 2 - 2);
+  const r = $derived(Math.min(element.w, element.h - 12) / 2 - 2);
   const cx = $derived(element.x + element.w / 2);
   const cy = $derived(element.y + r + 2);
   const on = $derived(store.indication(element.options.indication ?? ''));

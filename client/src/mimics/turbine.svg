@@ -1,0 +1,64 @@
+<!--
+  Turbine-generator and bus: throttle (THR), turbine, condenser, generator and its
+  output breaker, then the bus with everything connected to it. Band y = 168..304.
+  Hooks, all driven by Mimic.svelte: data-flow (instrument: marching dashes while
+  it is nonzero), data-pump, data-valve (position instrument: green open, red shut),
+  data-indication, data-requires (hidden unless the plant has that equipment).
+-->
+<g class="mimic large">
+  <rect class="vessel drum" x="24" y="187" width="64" height="26" rx="13"/>
+  <text class="vessel-label" x="56" y="203">DRUM</text>
+  <path class="flow-line" data-flow="steam_flow" d="M88 200 H144"/>
+  <g class="valve" data-valve="throttle_pos">
+    <path d="M144 192 L162 208 L162 192 L144 208 Z"/>
+  </g>
+  <text class="tag" x="153" y="186">THR</text>
+  <path class="flow-line" data-flow="steam_flow" d="M162 200 H224"/>
+  <path class="machine" d="M224 188 L304 176 L304 224 L224 212 Z"/>
+  <text class="tag" x="264" y="203">TURB</text>
+  <path class="shaft" d="M304 200 H340"/>
+  <circle class="machine gen" cx="360" cy="200" r="20"/>
+  <text class="tag" x="360" y="203">GEN</text>
+  <path class="pipe" d="M380 200 H417"/>
+  <g class="breaker-sym" data-indication="breaker_closed">
+    <rect x="417" y="192" width="16" height="16" rx="2"/>
+  </g>
+  <text class="tag" x="425" y="186">OUTPUT</text>
+  <path class="pipe" d="M433 200 H520"/>
+  <path class="flow-line" data-flow="steam_flow" d="M264 218 V260"/>
+  <rect class="vessel" x="216" y="260" width="96" height="28" rx="3"/>
+  <text class="vessel-label" x="264" y="277">COND</text>
+  <path class="flow-line" data-flow="condensate_flow" d="M216 274 H120"/>
+  <rect class="vessel" x="40" y="260" width="80" height="28" rx="3"/>
+  <text class="vessel-label" x="80" y="277">HOTWELL</text>
+  <path class="pipe bus" d="M520 176 V282"/>
+  <text class="tag" x="504" y="182">BUS</text>
+  <path class="pipe" d="M520 186 H592"/>
+  <g class="breaker-sym" data-indication="nonvital_connected">
+    <rect x="592" y="178" width="16" height="16" rx="2"/>
+  </g>
+  <path class="pipe" d="M608 186 H688"/>
+  <rect class="vessel" x="688" y="175" width="120" height="22" rx="3"/>
+  <text class="vessel-label" x="748" y="189">NON-VITAL LOAD</text>
+  <path class="pipe" d="M520 218 H688"/>
+  <rect class="vessel" x="688" y="207" width="120" height="22" rx="3"/>
+  <text class="vessel-label" x="748" y="221">VITAL + STATION</text>
+  <path class="pipe" data-requires="solar" d="M520 250 H592"/>
+  <g class="breaker-sym" data-indication="solar_connected" data-requires="solar">
+    <rect x="592" y="242" width="16" height="16" rx="2"/>
+  </g>
+  <path class="flow-line" data-flow="solar_power" data-requires="solar" d="M688 250 H608"/>
+  <g data-requires="solar">
+  <rect class="vessel" x="688" y="239" width="120" height="22" rx="3"/>
+  <text class="vessel-label" x="748" y="253">SOLAR FIELD</text>
+  </g>
+  <path class="pipe" data-requires="battery" d="M520 282 H592"/>
+  <g class="breaker-sym" data-indication="battery_connected" data-requires="battery">
+    <rect x="592" y="274" width="16" height="16" rx="2"/>
+  </g>
+  <path class="flow-line" data-flow="battery_power" data-requires="battery" d="M688 282 H608"/>
+  <g data-requires="battery">
+  <rect class="vessel" x="688" y="271" width="120" height="22" rx="3"/>
+  <text class="vessel-label" x="748" y="285">BATTERY</text>
+  </g>
+</g>

@@ -28,7 +28,7 @@ def replay_scenario(scenario_path: Any, fidelity: dict[str, Any],
     sim.initialize_steady_state(sc.load_mw)
     while tick_of(sim.t) < until_tick:
         obs = sim.step()
-        if obs.plant_dead:
+        if obs.plant_dead or obs.envelope_exit is not None:
             break
     return sim
 

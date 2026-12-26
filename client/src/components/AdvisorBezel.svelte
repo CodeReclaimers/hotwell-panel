@@ -3,9 +3,11 @@
    * The reserved phase-3 assistant region (§6): a dark CRT bezel, offline.
    * Non-functional by design — phase 2 reserves the screen region only.
    */
-  import { store } from '../lib/frame.svelte';
+  import type { ManifestPanel } from '../types';
 
-  const region = $derived(store.hello?.manifest.regions['advisor'] ?? null);
+  let { panel }: { panel: ManifestPanel } = $props();
+
+  const region = $derived(panel.regions['advisor'] ?? null);
 </script>
 
 {#if region}

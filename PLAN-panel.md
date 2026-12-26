@@ -1,5 +1,9 @@
 # Steam Plant Control Panel — Phase 2 Implementation Plan
 
+> **Note, 2026-12-26.** This is the original plan, kept as written. It describes one
+> board on hotwell 0.2.0, with protocol version 1. The board is now several operating
+> panels on hotwell 0.5.0 with protocol version 2; see HANDOFF.md.
+
 ## 0. Context and objective
 
 Phase 1 delivered `hotwell`: a deterministic headless steam-plant simulation with stable

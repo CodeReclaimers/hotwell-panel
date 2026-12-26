@@ -13,7 +13,7 @@ authors = [{ name = "Alan McIntyre" }]
 dependencies = [
     # Pinned to a GitHub tag: hotwell is not on PyPI, and a bare name would
     # resolve against PyPI (and whoever later registers it there).
-    "hotwell @ git+https://github.com/CodeReclaimers/hotwell@v0.3.0",
+    "hotwell @ git+https://github.com/CodeReclaimers/hotwell@v0.5.0",
     "fastapi",
     "uvicorn[standard]",
 ]
