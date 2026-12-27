@@ -9,6 +9,7 @@
    * Svelte, so a single `$effect` keyed on the frame is the honest interface
    * to it — the same contract the vanilla client had.
    */
+  import { FlowLine, smallestFlow } from '../lib/flowline';
   import { store } from '../lib/frame.svelte';
 
   let { name }: { name: string } = $props();
@@ -26,7 +27,7 @@
   interface Slots {
     pumps: { node: Element; pump: string }[];
     indications: { node: Element; key: string; base: string }[];
-    flows: { node: Element; signal: string }[];
+    flows: { node: Element; signal: string; line: FlowLine }[];
     valves: { node: Element; signal: string }[];
   }
   let slots: Slots | null = null;
@@ -42,9 +43,10 @@
         base: (node.getAttribute('class') ?? '').split(' ')
           .filter((c) => c !== 'on' && c !== 'closed').join(' '),
       })),
-      flows: [...root.querySelectorAll('[data-flow]')].map((node) => ({
-        node, signal: node.getAttribute('data-flow')!,
-      })),
+      flows: [...root.querySelectorAll('[data-flow]')].map((node) => {
+        const signal = node.getAttribute('data-flow')!;
+        return { node, signal, line: new FlowLine(smallestFlow(signal, store.units[signal]?.unit)) };
+      }),
       valves: [...root.querySelectorAll('[data-valve]')].map((node) => ({
         node, signal: node.getAttribute('data-valve')!,
       })),
@@ -78,10 +80,9 @@
     }
     // Marching dashes only where flow is actually moving (§6.2).
     for (const fl of slots.flows) {
-      const v = f.values[fl.signal];
-      // 0.05 kg/s: makeup trickles at a fraction of a kg/s. Watts are far above.
-      fl.node.classList.toggle('flowing', v !== undefined && Math.abs(v) > 0.05);
-      fl.node.classList.toggle('reverse', v < 0);
+      const flow = fl.line.next(f.values[fl.signal]);
+      fl.node.classList.toggle('flowing', flow !== 'stopped');
+      fl.node.classList.toggle('reverse', flow === 'reverse');
     }
     for (const vl of slots.valves) {
       const open = (f.values[vl.signal] ?? 0) > SEATED;

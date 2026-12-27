@@ -46,6 +46,8 @@ out by hotwell's background operator; the end of a run at the model's limits.
 - *The status bar was hidden* under the collapsed drawer, also in the old client.
 - *Changing the start hour of a daily-load scenario* was refused: the starting load
   has to come from the curve at the new hour.
+- *The horn could outlast its alarms* (LOAD, RESET), and *noise flickered the mimic's
+  flow lines*. Both found by Alan playing; see progress-20261227.md.
 
 **`local:solar_evening`** (`scripts/run_headless.py`): with nobody acting the battery
 reaches low charge at 10828 s and the plant is dead at 12592 s. With NOP-05 at the
@@ -82,7 +84,7 @@ on hotwell 0.3.0.
 | Svelte migration (updated §1) | complete | same browser suite green against the Svelte client; §12.5 client gate clean |
 | P4 — polish | **not started** (explicit go-ahead only, §13) | — |
 
-Suite now: **175 passed**, ruff clean, `svelte-check` 0/0, vitest 38 passed. The
+Suite now: **183 passed**, ruff clean, `svelte-check` 0/0, vitest 44 passed. The
 Chromium tests run against the **built** client served by `server.py` and skip
 cleanly when playwright or `client/dist` is absent.
 

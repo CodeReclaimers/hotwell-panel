@@ -219,6 +219,74 @@ def test_the_casualty_calls_each_panel_in_turn(open_board):
     assert "CP1_TRIP:overload" in late.text_content(".fo-value"), "a late window knows"
 
 
+# ------------------------------------------------------------------ the horn
+
+HORN = "panel.audio.isSounding()"
+
+
+def low_level(page, bias=-0.25, state="fast"):
+    inject(page, "sensor_fault", target="drum_level", kind="bias", bias=bias)
+    page.wait_for_function(
+        "s => panel.annunciator.windows.DRUM_LVL_LO.state === s", arg=state, timeout=15000)
+
+
+@pytest.mark.parametrize("button", ["#ins-load", "#ins-reset"])
+def test_a_new_plant_stops_the_horn(open_board, button):
+    """LOAD and RESET darken every window; the horn used to go on."""
+    new_page, _ = open_board("builtin:load_step")
+    page = new_page()
+    page.click(".ins-toggle")
+    run(page)
+    low_level(page)
+    assert page.evaluate(HORN)
+    page.click(button)
+    page.wait_for_function(f"!{HORN}", timeout=5000)
+    assert not page.evaluate("panel.annunciator.calling()")
+    run(page)
+    low_level(page)
+    assert page.evaluate(HORN), "and it sounds again for the next alarm"
+
+
+def test_board_reset_of_a_cleared_alarm_stops_the_horn(open_board):
+    new_page, _ = open_board("builtin:load_step")
+    page = new_page()
+    run(page)
+    low_level(page)
+    low_level(page, bias=0.0, state="slow")
+    assert page.evaluate(HORN), "cleared by itself: nobody has responded yet"
+    page.click('[data-element="button_ann_reset"] .push-face')
+    assert not page.evaluate(HORN)
+
+
+def test_acknowledging_in_one_window_stops_the_horn_in_all(open_board):
+    new_page, _ = open_board("builtin:load_step")
+    page, other = new_page("boiler"), new_page()
+    run(page)
+    low_level(page)
+    other.wait_for_function(HORN)
+    page.click('[data-element="button_ann_ack"] .push-face')
+    other.wait_for_function(f"!{HORN}", timeout=5000)
+
+
+@pytest.mark.parametrize("acknowledged", [False, True])
+def test_the_horn_after_a_lost_connection(open_board, acknowledged):
+    """It goes on for an alarm nobody has acknowledged, and only for that."""
+    new_page, session = open_board("builtin:load_step")
+    page = new_page()
+    run(page)
+    low_level(page)
+    hellos = "n => (panel.__hello ??= panel.store.hello, panel.store.hello !== panel.__hello)"
+    page.evaluate(hellos, 0)
+    page.evaluate("panel.conn.ws.close()")
+    if acknowledged:
+        session.submit_action({"alarm.ack": "DRUM_LVL_LO"})
+    page.wait_for_function(hellos, arg=0, timeout=10000)
+    page.wait_for_function("s => panel.annunciator.windows.DRUM_LVL_LO.state === s",
+                           arg="steady" if acknowledged else "fast")
+    page.wait_for_timeout(200)
+    assert page.evaluate(HORN) is not acknowledged
+
+
 # --------------------------------------------------------- 0.5.0 equipment
 
 
@@ -258,6 +326,45 @@ def test_makeup_valve_by_hand(open_board):
     valve = page.get_attribute('[data-valve="makeup_valve_pos"]', "class")
     print(f"\n  makeup valve on the mimic: {valve!r}")
     assert "open" in valve
+
+
+@pytest.mark.parametrize("panel,signals", [
+    ("feed", ["makeup_flow", "spill_flow"]), ("solar", ["solar_power", "battery_power"])])
+def test_noise_does_not_flicker_the_flow_lines(open_board, panel, signals):
+    """Before sunrise with the battery idle and both valves shut, nothing flows
+    in these lines; instrument noise alone used to start and stop them."""
+    new_page, _ = open_board("builtin:load_step", {**ALL, "noise": True, "start_hour": 2.0})
+    page = new_page(panel)
+    page.evaluate("""() => {
+        window.seen = {lines: {}, readings: {}};
+        const prev = {};
+        for (const el of document.querySelectorAll('[data-flow]')) {
+          const key = el.dataset.flow;
+          seen.lines[key] ??= 0;
+          let last = el.getAttribute('class');
+          new MutationObserver(() => {
+            const now = el.getAttribute('class');
+            if (now !== last) { seen.lines[key] += 1; last = now; }
+          }).observe(el, {attributes: true, attributeFilter: ['class']});
+        }
+        const h = panel.conn.handlers, frame = h.frame;
+        h.frame = m => {
+          for (const k in m.values) {
+            const on = Math.abs(m.values[k]) > 0.05;
+            if (k in prev && prev[k] !== on) seen.readings[k] = (seen.readings[k] ?? 0) + 1;
+            prev[k] = on;
+          }
+          frame(m);
+        };
+    }""")
+    run(page)
+    page.wait_for_timeout(8000)
+    seen = page.evaluate("seen")
+    for k in signals:
+        print(f"  {k}: reading crossed 0.05 {seen['readings'].get(k, 0)} times, "
+              f"line changed {seen['lines'][k]}")
+        assert seen["readings"][k] > 10, "the noise must be there for this to mean anything"
+        assert seen["lines"][k] == 0
 
 
 def test_gauge_glass_is_read_on_request_only(open_board):

@@ -128,6 +128,14 @@ export class AnnunciatorMachine {
       .map(([id]) => id);
   }
 
+  /** Is anything still flashing, on any panel, or a trip notice waiting? The
+   *  horn must not outlast this. A window that cleared by itself counts: nobody
+   *  has responded to it yet. */
+  calling(): boolean {
+    return this.notices.length > 0 || Object.values(this.windows)
+      .some((w) => w.state === FAST || w.state === SLOW);
+  }
+
   /** ACKNOWLEDGE also takes in the window-less trips (null = all). */
   dropNotices(keys: string[] | null = null): void {
     this.notices = keys === null ? [] : this.notices.filter((n) => !keys.includes(n.key));

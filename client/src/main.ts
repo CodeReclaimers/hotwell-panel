@@ -28,6 +28,13 @@ import './panel.css';
 // the array wholesale (§7).
 let seeded = false;
 
+/** The horn never outlasts its indications. Called after everything that can
+ *  darken a window or take it steady: a new plant, RESET, an acknowledgement from
+ *  another browser window. It only ever stops the horn. */
+function settleHorn(): void {
+  if (!annunciator.calling()) audio.silence();
+}
+
 const conn = new Connection({
   hello: (msg) => {
     // §4: refuse to run on a protocol_version mismatch. Fatal, no reconnect —
@@ -57,6 +64,9 @@ const conn = new Connection({
     if (!seeded) {
       annunciator.seedFromFrame(msg.alarms);
       seeded = true;
+      // Here and not at the hello, where every window is dark: after a lost
+      // connection the horn goes on for an alarm that is still unacknowledged.
+      settleHorn();
     }
   },
   event: (msg) => {
@@ -76,6 +86,7 @@ const conn = new Connection({
       annunciator.onTrip(msg.id);
     }
     if (msg.is_trip) audio.start();
+    if (seeded) settleHorn();
   },
   action_result: (msg) => {
     if (!msg.accepted) console.warn('action rejected:', msg.command, msg.reason);
@@ -121,6 +132,7 @@ const annHandlers = {
   },
   reset: () => {
     annunciator.reset(inView()?.windows ?? null);
+    settleHorn();
     audio.click();
   },
   lamp_test: () => {},

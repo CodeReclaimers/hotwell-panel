@@ -91,6 +91,25 @@ describe('tabAlarm', () => {
   });
 });
 
+describe('calling: what the horn may sound for', () => {
+  it('lasts until every window is steady or dark and no trip waits', () => {
+    expect(m.calling()).toBe(false);
+    m.onAlarm('LO', 'active');
+    expect(m.calling()).toBe(true);
+    m.onAlarm('LO', 'clear');
+    expect(m.calling()).toBe(true); // slow flash: nobody has responded
+    m.reset();
+    expect(m.calling()).toBe(false);
+    m.onAlarm('LO', 'active');
+    m.onAlarm('LO', 'acknowledged');
+    expect(m.calling()).toBe(false);
+    m.onTrip('CP1_TRIP:overload');
+    expect(m.calling()).toBe(true);
+    m.dropNotices(['CP1_TRIP']);
+    expect(m.calling()).toBe(false);
+  });
+});
+
 describe('panelForKey', () => {
   const key = (k: string, extra = {}) => ({ key: k, target: null, ...extra }) as KeyboardEvent;
   it('takes plain digits that have a panel', () => {
