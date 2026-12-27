@@ -90,8 +90,8 @@ panels:
     groups:
       - {title: "CONDENSATE", x: 8, y: 152, w: 456, h: 448}
       - {title: "FEEDWATER / DA", x: 472, y: 152, w: 464, h: 448}
-      - {title: "CONTROL STATIONS", x: 8, y: 624, w: 656, h: 224}
-      - {title: "GAUGE GLASSES", x: 672, y: 624, w: 264, h: 224}
+      - {title: "CONTROL STATIONS", x: 8, y: 608, w: 656, h: 224}
+      - {title: "GAUGE GLASSES", x: 672, y: 608, w: 264, h: 224}
     elements:
       - {id: gauge_hotwell_level, kind: gauge, instrument: hotwell_level, x: 24, y: 272, size: 88}
       - {id: gauge_condensate_flow, kind: gauge, instrument: condensate_flow, x: 136, y: 272, size: 88}
@@ -117,16 +117,18 @@ panels:
          options: {pump: fp1, start_action: fp1.start, stop_action: fp1.stop, running_indication: fp1_running, tripped_indication: fp1_tripped}}
       - {id: grip_fp2, kind: grip, x: 752, y: 512, w: 88, h: 80, label: "FP-2",
          options: {pump: fp2, start_action: fp2.start, stop_action: fp2.stop, running_indication: fp2_running, tripped_indication: fp2_tripped}}
-      - {id: station_makeup, kind: station, instrument: hotwell_level, x: 16, y: 648, w: 208, h: 184, label: "HOTWELL MAKEUP",
+      - {id: station_makeup, kind: station, instrument: hotwell_level, x: 16, y: 632, w: 208, h: 184, label: "HOTWELL MAKEUP",
          options: {loop: hotwell_level, output_instrument: makeup_valve_pos, mode_action: loop.hotwell_level.mode, manual_action: makeup_valve.manual_cmd, slew: 0.02}}
-      - {id: station_spill, kind: station, instrument: hotwell_level, x: 232, y: 648, w: 208, h: 184, label: "HOTWELL SPILL",
+      - {id: station_spill, kind: station, instrument: hotwell_level, x: 232, y: 632, w: 208, h: 184, label: "HOTWELL SPILL",
          options: {loop: hotwell_spill, output_instrument: spill_valve_pos, mode_action: loop.hotwell_spill.mode, manual_action: spill_valve.manual_cmd, slew: 0.02}}
-      - {id: station_da_level, kind: station, instrument: da_level, x: 448, y: 648, w: 208, h: 184, label: "DA LEVEL",
+      - {id: station_da_level, kind: station, instrument: da_level, x: 448, y: 632, w: 208, h: 184, label: "DA LEVEL",
          options: {loop: da_level, output_instrument: da_lcv_pos, mode_action: loop.da_level.mode, manual_action: da_lcv.manual_cmd, slew: 0.02}}
-      - {id: glass_hotwell, kind: glass, x: 680, y: 648, w: 120, h: 184, label: "HOTWELL GLASS",
+      - {id: glass_hotwell, kind: glass, x: 680, y: 632, w: 120, h: 184, label: "HOTWELL GLASS",
          options: {indicator: hotwell_glass}}
-      - {id: glass_da, kind: glass, x: 808, y: 648, w: 120, h: 184, label: "DA GLASS",
+      - {id: glass_da, kind: glass, x: 808, y: 632, w: 120, h: 184, label: "DA GLASS",
          options: {indicator: da_glass}}
+      - {id: feed_trips_reset, kind: button, x: 8, y: 840, w: 216, h: 56, label: "TRIP RESET",
+         options: {action: trips.reset, covered: false}}
       - {id: feed_recorder_1, kind: chart, x: 944, y: 96, w: 648, h: 240, label: "RECORDER",
          options: {pens: [hotwell_level, da_level, drum_level], span_min: 10}}
       - {id: feed_recorder_2, kind: chart, x: 944, y: 360, w: 648, h: 240, label: "RECORDER",
@@ -194,7 +196,7 @@ panels:
       - {id: gauge_bus_load, kind: gauge, instrument: bus_load, x: 784, y: 312, size: 112, requires: solar}
       - {id: breaker_generator, kind: breaker, x: 504, y: 496, w: 96, h: 64, label: "GEN OUTPUT",
          options: {indication: breaker_closed, controllable: false}}
-      - {id: breaker_nonvital, kind: breaker, x: 648, y: 496, w: 96, h: 64, label: "NON-VITAL",
+      - {id: breaker_nonvital, kind: breaker, x: 648, y: 496, w: 96, h: 80, label: "NON-VITAL",
          options: {indication: nonvital_connected, controllable: true, action: loads.nonvital.connect}}
       - {id: station_governor, kind: station, x: 16, y: 656, w: 248, h: 184, label: "GOVERNOR 5% DROOP",
          options: {loop: governor, output_instrument: throttle_pos, extra_instruments: [mw_out, frequency], raise_action: governor.load_ref_mw, lower_action: governor.load_ref_mw, step_mw: 0.25}}
@@ -223,11 +225,11 @@ panels:
     elements:
       - {id: gauge_sunlight, kind: gauge, instrument: sunlight, x: 40, y: 312, size: 112}
       - {id: gauge_solar_power, kind: gauge, instrument: solar_power, x: 184, y: 312, size: 112}
-      - {id: breaker_solar, kind: breaker, x: 344, y: 336, w: 96, h: 64, label: "SOLAR FIELD",
+      - {id: breaker_solar, kind: breaker, x: 344, y: 336, w: 96, h: 80, label: "SOLAR FIELD",
          options: {indication: solar_connected, controllable: true, action: solar.connect}}
       - {id: gauge_battery_power, kind: gauge, instrument: battery_power, x: 496, y: 312, size: 112, requires: battery}
       - {id: gauge_battery_charge, kind: gauge, instrument: battery_charge, x: 640, y: 312, size: 112, requires: battery}
-      - {id: breaker_battery, kind: breaker, x: 800, y: 336, w: 96, h: 64, label: "BATTERY", requires: battery,
+      - {id: breaker_battery, kind: breaker, x: 800, y: 336, w: 96, h: 80, label: "BATTERY", requires: battery,
          options: {indication: battery_connected, controllable: true, action: battery.connect}}
       - {id: solar_bus_load, kind: gauge, instrument: bus_load, x: 40, y: 480, size: 112}
       - {id: solar_mw_out, kind: gauge, instrument: mw_out, x: 184, y: 480, size: 112}

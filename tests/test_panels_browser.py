@@ -309,9 +309,67 @@ def test_battery_and_solar_controls_reach_the_plant(open_board):
     page.wait_for_function("panel.store.frame.loops.solar.limit_mw !== null")
     print(f"\n  limit {session.sim.solar_limit / 1e6:.1f} MW, "
           f"battery {session.sim.battery_ctl.manual / 1e6:+.1f} MW")
-    page.click('[data-element="breaker_battery"] .breaker-lens')
-    page.wait_for_function("panel.store.frame.indications.battery_connected === false")
     assert not [r for r in session.log.records if not r.accepted]
+
+
+def throw(page, element, side):
+    """Throw a switch handle to the left (OPEN, STOP) or right (CLOSE, START)."""
+    box = page.locator(f'[data-element="{element}"] .grip-hit').bounding_box()
+    page.mouse.move(box["x"] + box["width"] * {"left": 0.2, "right": 0.8}[side],
+                    box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.up()
+
+
+@pytest.mark.parametrize("panel, element, indication", [
+    ("turbine", "breaker_nonvital", "nonvital_connected"),
+    ("solar", "breaker_solar", "solar_connected"),
+    ("solar", "breaker_battery", "battery_connected"),
+])
+def test_breaker_switch_opens_and_closes(open_board, panel, element, indication):
+    new_page, session = open_board("builtin:load_step", ALL)
+    page = new_page(panel)
+    run(page)
+
+    def wait(closed):
+        page.wait_for_function("([i, c]) => panel.store.frame.indications[i] === c",
+                               arg=[indication, closed], timeout=10000)
+        text = page.text_content(f'[data-element="{element}"] .breaker-state')
+        print(f"\n  {element}: {text}")
+        assert text == ("CLOSED" if closed else "OPEN")
+
+    wait(True)
+    page.click(f'[data-element="{element}"] .breaker-lens')   # an indicator, not a switch
+    page.wait_for_timeout(500)
+    assert not session.log.records
+    throw(page, element, "left")
+    wait(False)
+    throw(page, element, "right")
+    wait(True)
+    page.focus(f'[data-element="{element}"] .grip-hit')
+    page.keyboard.press("ArrowLeft")
+    wait(False)
+    assert [r.accepted for r in session.log.records] == [True] * 3
+
+
+def test_generator_breaker_has_no_switch(open_board):
+    new_page, _ = open_board("builtin:load_step", ALL)
+    page = new_page("turbine")
+    assert page.locator('[data-element="breaker_generator"] .breaker-lens').count() == 1
+    assert page.locator('[data-element="breaker_generator"] .grip-hit').count() == 0
+
+
+def test_tripped_pump_is_reset_and_restarted_from_the_feed_panel(open_board):
+    new_page, session = open_board("builtin:load_step")
+    page = new_page("feed")
+    run(page)
+    inject(page, "trip_pump", target="cp1", reason="overload")
+    page.wait_for_function("panel.store.frame.indications.cp1_tripped === true", timeout=10000)
+    page.click('[data-element="feed_trips_reset"] .push-face')
+    page.wait_for_function("panel.store.frame.indications.cp1_tripped === false")
+    throw(page, "grip_cp1", "right")
+    page.wait_for_function("panel.store.frame.indications.cp1_running === true", timeout=10000)
+    print(f"\n  CP-1 {session.sim.disc.pump_modes['cp1']} at t={session.sim.t:.0f} s")
 
 
 def test_makeup_valve_by_hand(open_board):

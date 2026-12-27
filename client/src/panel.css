@@ -387,9 +387,8 @@ html, body {
 .grip-hit:active { cursor: grabbing; }
 .grip-legend {
   fill: var(--plate-text);
-  font-size: 6.5px;
-  letter-spacing: 0.06em;
-  opacity: 0.75;
+  font-size: 8px;
+  letter-spacing: 0.04em;
 }
 .grip-legend.end { text-anchor: end; }
 

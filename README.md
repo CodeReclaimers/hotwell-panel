@@ -41,6 +41,14 @@ annunciator windows, stations and recorders:
   is shared by all browser windows; silencing, resetting and pump-trip notices
   are per browser window.
 
+**Switches:** pumps and breakers have a spring-return handle. Press on its left half
+(STOP, OPEN) or right half (START, CLOSE) and let go; it acts on release. The light
+above it only indicates. The generator output breaker has no handle: a turbine trip
+opens it and TRIP RESET closes it.
+
+After a trip, press **TRIP RESET** (on every panel but solar / battery) before
+restarting the equipment. RESET beside ACKNOWLEDGE only clears alarm windows.
+
 The gauge glasses show nothing until read: press READ to send somebody to look.
 A glass tells the truth when its transmitter does not.
 
