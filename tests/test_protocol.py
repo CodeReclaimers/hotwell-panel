@@ -120,8 +120,9 @@ def test_a_late_browser_gets_the_record_so_far(client):
     """A second operator's window opened after the trip must still show it."""
     c, session = client
     session.run()
-    session.inject_event("trip_pump", {"target": "cp1", "reason": "overload"})
     with c.websocket_connect("/ws") as ws:
+        recv_until(ws, "hello")   # connected first, or the trip can come before this window
+        session.inject_event("trip_pump", {"target": "cp1", "reason": "overload"})
         recv_until(ws, "event")
         with c.websocket_connect("/ws") as late:
             events = late.receive_json()["recent_events"]
